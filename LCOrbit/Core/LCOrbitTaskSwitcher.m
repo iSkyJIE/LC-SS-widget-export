@@ -1267,11 +1267,10 @@ static UIWindow *OverviewWindow;
         for(NSDictionary *task in tasks)if([task[@"active"] boolValue]){liveWindow=task[@"window"];break;}
     }
     NSMutableArray *placements=[NSMutableArray array];
-    for(NSDictionary *task in tasks) {
-        if([task[@"native"] boolValue]) continue;
+    for(NSDictionary *task in tasks) if(![task[@"native"] boolValue] && !TaskUsesPiP(task[@"window"]) &&
+            (!activePreviewOnly || task[@"window"]==liveWindow)) {
         UIViewController *window=task[@"window"];
-        if(![window isKindOfClass:UIViewController.class] || TaskUsesPiP(window) ||
-           (activePreviewOnly && window!=liveWindow)) continue;
+        if(![window isKindOfClass:UIViewController.class]) continue;
         LCOrbitTaskPlacement *placement=[[LCOrbitTaskPlacement alloc] initWithController:window];
         if(placement)[placements addObject:placement];
     }
