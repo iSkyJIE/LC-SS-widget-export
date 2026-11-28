@@ -111,6 +111,9 @@
     return NO;
 }
 + (BOOL)isSupportedGuest {
+    // A Gnoix host may expose compatibility guest metadata as well; host
+    // detection takes precedence so its UI is never initialized as a Guest.
+    if([self isHostUI]) return NO;
     if(![self activeScene] || ![self guestInfo] || [self isSideStore] || [self isLiveProcess]) return NO;
     return YES;
 }

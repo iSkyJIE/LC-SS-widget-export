@@ -287,7 +287,7 @@ static BOOL FMModelFlag(id object, NSString *key) {
     SEL selector = NSSelectorFromString(@"isContainerGuestRunning");
     if (cls && [cls respondsToSelector:selector])
         return ((BOOL (*)(id, SEL))objc_msgSend)(cls, selector);
-    return [LCOrbitHost guestInfo] != nil;
+    return ![LCOrbitHost isHostUI] && [LCOrbitHost guestInfo] != nil;
 }
 
 + (BOOL)launchGuestDictionary:(NSDictionary *)app error:(NSError **)error {
