@@ -218,14 +218,14 @@ static NSDictionary *ReadValues(void) {
 + (id)objectForKey:(NSString *)key module:(NSString *)identifier { return [[self preferences] objectForKey:[self key:key forModule:identifier]]; }
 + (void)setObject:(id)object forKey:(NSString *)key module:(NSString *)identifier { [[self preferences] setObject:object forKey:[self key:key forModule:identifier]]; }
 + (NSString *)rootPath {
-    // LCSwitcher exposes the canonical host Documents directory. LC_HOME_PATH
-    // is normally set for guest/extension processes, not guaranteed in the host.
-    Class adapter=NSClassFromString(@"LCOrbitSwitcherAdapter");
-    SEL documentsSelector=NSSelectorFromString(@"realHostDocumentsDirectory");
+    // Use LCSwitcher's canonical host path when its public API is present.
+    // Otherwise resolve the host path from Gnoix/LC environment, then HOME.
+    Class switcher=NSClassFromString(@"LCSwitcher");
+    SEL selector=NSSelectorFromString(@"realHostDocumentsDirectory");
     NSString *documents=nil;
-    if([adapter respondsToSelector:documentsSelector]) {
-        id value=((id(*)(id,SEL))objc_msgSend)(adapter,documentsSelector);
-        if([value isKindOfClass:NSString.class]) documents=value;
+    if([switcher respondsToSelector:selector]) {
+        id value=((id(*)(id,SEL))objc_msgSend)(switcher,selector);
+        if([value isKindOfClass:NSString.class] && [value length]) documents=value;
     }
     if(!documents.length) {
         const char *realDocs=getenv("GNOIX_REAL_DOCUMENTS");
@@ -238,13 +238,11 @@ static NSDictionary *ReadValues(void) {
     }
     if(!documents.length) {
         const char *home=getenv("HOME");
-        if(home && home[0]) {
-            NSString *candidate=[[NSString stringWithUTF8String:home] stringByAppendingPathComponent:@"Documents"];
-            BOOL isDirectory=NO;
-            if([NSFileManager.defaultManager fileExistsAtPath:candidate isDirectory:&isDirectory] && isDirectory)
-                documents=candidate;
-        }
+        if(home && home[0])
+            documents=[[NSString stringWithUTF8String:home] stringByAppendingPathComponent:@"Documents"];
     }
+    if(!documents.length)
+        documents=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
     if(!documents.length) return nil;
     // LockRoot creates missing parent directories, then validates the final
     // LCOrbit directory with lstat before opening its no-follow lock file.
