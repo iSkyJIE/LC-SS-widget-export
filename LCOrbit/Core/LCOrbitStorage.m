@@ -232,6 +232,15 @@ static NSDictionary *ReadValues(void) {
         if(realDocs && realDocs[0]) documents=[NSString stringWithUTF8String:realDocs];
     }
     if(!documents.length) {
+        const char *lcHome=getenv("LC_HOME_PATH");
+        if(lcHome && lcHome[0]) {
+            NSString *candidate=[[NSString stringWithUTF8String:lcHome] stringByAppendingPathComponent:@"Documents"];
+            BOOL isDirectory=NO;
+            if([NSFileManager.defaultManager fileExistsAtPath:candidate isDirectory:&isDirectory] && isDirectory)
+                documents=candidate;
+        }
+    }
+    if(!documents.length) {
         const char *home=getenv("HOME");
         if(home && home[0]) {
             NSString *candidate=[[NSString stringWithUTF8String:home] stringByAppendingPathComponent:@"Documents"];
