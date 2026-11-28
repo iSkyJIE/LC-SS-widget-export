@@ -35,6 +35,44 @@ static BOOL FMAdapterFail(NSError **error, NSInteger code, NSString *message) {
     if (error) *error = FMAdapterError(code, message);
     return NO;
 }
+static Class FMGnoixBridgeClass(void) {
+    Class cls=NSClassFromString(@"GnoixMultitaskBridge");
+    if(!cls) cls=NSClassFromString(@"GnoixHostUI.GnoixMultitaskBridge");
+    if(!cls) cls=NSClassFromString(@"Gnoix.GnoixMultitaskBridge");
+    return cls;
+}
+static id FMGnoixBridge(void) {
+    Class cls=FMGnoixBridgeClass();
+    SEL shared=NSSelectorFromString(@"shared");
+    return [cls respondsToSelector:shared]?((id(*)(id,SEL))objc_msgSend)(cls,shared):nil;
+}
+static NSDictionary *FMFreshGnoixGuest(NSDictionary *target,NSError **error) {
+    if(![target isKindOfClass:NSDictionary.class] || FMAdapterFlag(target[@"builtin"]))
+        return (FMAdapterFail(error,3,@"目标不是可启动的独立宿主 App。"),nil);
+    NSString *identity=FMAdapterString(target[@"identity"]);
+    NSString *folder=FMAdapterCanonicalPath(FMAdapterString(target[@"folder"]));
+    NSString *path=FMAdapterString(target[@"path"]);
+    NSString *uuid=FMAdapterString(target[@"uuid"]);
+    if(!identity.length || !folder.length || !path.length || !uuid.length)
+        return (FMAdapterFail(error,4,@"应用身份或容器信息不完整，请刷新应用列表。"),nil);
+    NSMutableArray<NSDictionary *> *matches=[NSMutableArray array];
+    for(NSDictionary *candidate in [LCOrbitGuestService installedApps]) {
+        if([FMAdapterString(candidate[@"identity"]) isEqualToString:identity] &&
+           [FMAdapterCanonicalPath(FMAdapterString(candidate[@"folder"])) isEqualToString:folder] &&
+           [FMAdapterString(candidate[@"path"]) isEqualToString:path] &&
+           [FMAdapterString(candidate[@"uuid"]) isEqualToString:uuid])
+            [matches addObject:candidate];
+    }
+    if(matches.count!=1)
+        return (FMAdapterFail(error,5,@"应用记录已变化或存在同名容器冲突，请刷新应用列表。"),nil);
+    NSDictionary *fresh=matches.firstObject;
+    if(FMAdapterFlag(fresh[@"shared"]))
+        return (FMAdapterFail(error,6,@"独立宿主公开的会话接口只接受私有 Applications 目录；共享安装暂不能安全切换。"),nil);
+    if(!FMAdapterFlag(fresh[@"launchable"]))
+        return (FMAdapterFail(error,7,FMAdapterString(fresh[@"status"]).length?
+            FMAdapterString(fresh[@"status"]):@"目标 App 当前不可启动。"),nil);
+    return fresh;
+}
 static id FMReadProperty(id object, NSString *key) {
     if (!object || !key.length) return nil;
     @try { return [object valueForKey:key]; }
@@ -253,6 +291,24 @@ static BOOL FMModelFlag(id object, NSString *key) {
 }
 
 + (BOOL)launchGuestDictionary:(NSDictionary *)app error:(NSError **)error {
+    // The independent host is not a Guest inside LiveContainer. Its public
+    // Gnoix bridge is the launch backend; do not call LCSwitcher's convenience
+    // method here because that method installs LCSwitcher's own overlay UI.
+    Class gnoixClass=FMGnoixBridgeClass();
+    if(gnoixClass) {
+        id bridge=FMGnoixBridge();
+        if(!bridge) return FMAdapterFail(error,8,@"检测到独立宿主多任务类，但无法取得会话管理实例。");
+        SEL launch=NSSelectorFromString(@"launchOrToggleAppWithFolderName:dataUUID:");
+        if(![bridge respondsToSelector:launch])
+            return FMAdapterFail(error,9,@"独立宿主没有提供应用启动/切换接口。");
+        if(!NSThread.isMainThread)
+            return FMAdapterFail(error,10,@"独立宿主会话切换必须在主线程执行。");
+        NSDictionary *fresh=FMFreshGnoixGuest(app,error);
+        if(!fresh) return NO;
+        ((void(*)(id,SEL,id,id))objc_msgSend)(bridge,launch,fresh[@"path"],fresh[@"uuid"]);
+        NSLog(@"[LCFloatingMenu][Gnoix] launchOrToggle accepted identity=%@",fresh[@"identity"]);
+        return YES;
+    }
     Class cls = FMLCSwitcherClass();
     SEL selector = NSSelectorFromString(@"presentTransitionAndSwitchToApp:completion:");
     if (![self isAvailable] || ![cls respondsToSelector:selector])
@@ -278,6 +334,18 @@ static BOOL FMModelFlag(id object, NSString *key) {
 + (BOOL)launchGuestPath:(NSString *)path uuid:(NSString *)uuid error:(NSError **)error {
     if (![path isEqualToString:@"ui"])
         return [LCOrbitGuestService launchGuestPath:path uuid:uuid error:error];
+
+    Class gnoixClass=FMGnoixBridgeClass();
+    if(gnoixClass) {
+        id bridge=FMGnoixBridge();
+        SEL minimize=NSSelectorFromString(@"minimizeAllSessions");
+        if(!bridge || ![bridge respondsToSelector:minimize])
+            return FMAdapterFail(error,11,@"独立宿主没有提供返回主页/最小化会话接口。");
+        if(!NSThread.isMainThread)
+            return FMAdapterFail(error,12,@"独立宿主返回主页必须在主线程执行。");
+        ((void(*)(id,SEL))objc_msgSend)(bridge,minimize);
+        return YES;
+    }
 
     Class cls = FMLCSwitcherClass();
     SEL selector = NSSelectorFromString(@"presentTransitionAndReturnHomeWithCompletion:");
