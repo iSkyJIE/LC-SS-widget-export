@@ -94,7 +94,46 @@ static void InstallFinalSceneHook(void);
 typedef id (*OrbitInitializer)(id __attribute__((ns_consumed)),SEL,id,id,id,id) __attribute__((ns_returns_retained));
 
 static Class HostClass(NSString *name) {
-    return NSClassFromString(name) ?: NSClassFromString([@"LiveContainerSwiftUI." stringByAppendingString:name]);
+    if(!name.length) return Nil;
+    NSArray<NSString *> *candidates=@[
+        name,
+        [@"LiveContainer." stringByAppendingString:name],
+        [@"LiveContainerSwiftUI." stringByAppendingString:name],
+        [@"Gnoix." stringByAppendingString:name],
+        [@"GnoixHostUI." stringByAppendingString:name]
+    ];
+    for(NSString *candidate in candidates) {
+        Class cls=NSClassFromString(candidate);
+        if(cls) return cls;
+    }
+    return Nil;
+}
+static NSString *OrbitMethodMismatch(Class cls,NSString *className,NSString *name,
+                                     const char *result,NSArray<NSString *> *arguments) {
+    if(!cls) return [NSString stringWithFormat:@"%@: class missing",className];
+    Method method=class_getInstanceMethod(cls,NSSelectorFromString(name));
+    if(!method) return [NSString stringWithFormat:@"%@.%@: selector missing",NSStringFromClass(cls),name];
+    char *actualReturn=method_copyReturnType(method);
+    NSMutableArray *actualArguments=[NSMutableArray array];
+    for(unsigned int i=2;i<method_getNumberOfArguments(method);i++) {
+        char *type=method_copyArgumentType(method,i);
+        [actualArguments addObject:type?[NSString stringWithUTF8String:type]:@"?"];
+        free(type);
+    }
+    BOOL returnMatches=actualReturn && strcmp(actualReturn,result)==0;
+    free(actualReturn);
+    BOOL countMatches=method_getNumberOfArguments(method)==arguments.count+2;
+    BOOL argsMatch=countMatches;
+    if(argsMatch) for(NSUInteger i=0;i<arguments.count;i++) {
+        char *type=method_copyArgumentType(method,(unsigned int)i+2);
+        BOOL matches=type && strcmp(type,arguments[i].UTF8String)==0;
+        free(type);
+        if(!matches) { argsMatch=NO; break; }
+    }
+    if(returnMatches && argsMatch) return nil;
+    return [NSString stringWithFormat:@"%@.%@ ABI mismatch expected=%@ %@ actualReturn=%@ actualArgs=%@",
+        NSStringFromClass(cls),name,[NSString stringWithUTF8String:result],
+        arguments,returnMatches?@"<match>":(actualReturn?@"<different>":@"<missing>"),actualArguments];
 }
 static BOOL Fullscreen(void) { return [LCOrbitMultitask isManagingWindows]; }
 static UIViewController *SceneController(UIViewController *window) { return [(id)window appSceneVC]; }
@@ -1039,30 +1078,64 @@ static void PiPStarting(id manager,SEL selector,id controller) {
         @[@"setScaleRatio:",@"v",@[@(@encode(CGFloat))]],
         @[@"pidAvailableHandler",@"@?",@[]]];
     Class hostingClass=HostClass(@"VirtualWindowsHostView");
-    BOOL compatible=[WindowClass isSubclassOfClass:UIViewController.class] && sceneClass && DockClass &&
-        [hostingClass isSubclassOfClass:UIView.class] && OrbitMethodMatches(hostingClass,@"bringSubviewToFront:",@encode(void),@[@"@"]);
-    for(NSArray *method in methods)
-        compatible=compatible && OrbitMethodMatches(WindowClass,method[0],[method[1] UTF8String],method[2]);
-    for(NSString *method in @[@"showDock",@"showDockFromHidden",@"toggleDockVisibility",@"hideDock"])
-        compatible=compatible && OrbitMethodMatches(DockClass,method,@encode(void),@[]);
-    compatible=compatible && OrbitMethodMatches(sceneClass,@"updateSettingsWithBlock:",@encode(void),@[@"@?"])
-        && OrbitMethodMatches(sceneClass,@"setUpAppPresenter",@encode(void),@[])
-        && OrbitMethodMatches(sceneClass,@"delegate",@encode(id),@[])
-        && OrbitMethodMatches(sceneClass,@"setScaleRatio:",@encode(void),@[@(@encode(CGFloat))])
-        && OrbitMethodMatches(sceneClass,@"contentView",@encode(id),@[])
-        && OrbitMethodMatches(sceneClass,@"presenter",@encode(id),@[])
-        && OrbitMethodMatches(sceneClass,@"isAppRunning",@encode(BOOL),@[]);
+    NSMutableArray<NSString *> *mismatches=[NSMutableArray array];
+    if(![WindowClass isSubclassOfClass:UIViewController.class])
+        [mismatches addObject:@"DecoratedAppSceneViewController: class missing or not UIViewController"];
+    if(!DockClass) [mismatches addObject:@"MultitaskDockManager: class missing"];
+    if(![hostingClass isSubclassOfClass:UIView.class])
+        [mismatches addObject:@"VirtualWindowsHostView: class missing or not UIView"];
+    NSString *hostingFailure=OrbitMethodMismatch(hostingClass,@"VirtualWindowsHostView",@"bringSubviewToFront:",@encode(void),@[@"@"]);
+    if(hostingFailure) [mismatches addObject:hostingFailure];
+    for(NSArray *method in methods) {
+        NSString *failure=OrbitMethodMismatch(WindowClass,@"DecoratedAppSceneViewController",
+            method[0],[method[1] UTF8String],method[2]);
+        if(failure) [mismatches addObject:failure];
+    }
+    for(NSString *method in @[@"showDock",@"showDockFromHidden",@"toggleDockVisibility",@"hideDock"]) {
+        NSString *failure=OrbitMethodMismatch(DockClass,@"MultitaskDockManager",method,@encode(void),@[]);
+        if(failure) [mismatches addObject:failure];
+    }
+    NSArray *sceneMethods=@[
+        @[@"updateSettingsWithBlock:",@"v",@[@"@?"]],
+        @[@"setUpAppPresenter",@"v",@[]],
+        @[@"delegate",@(@encode(id)),@[]],
+        @[@"setScaleRatio:",@"v",@[@(@encode(CGFloat))]],
+        @[@"contentView",@(@encode(id)),@[]],
+        @[@"presenter",@(@encode(id)),@[]],
+        @[@"isAppRunning",@(@encode(BOOL)),@[]]
+    ];
+    for(NSArray *method in sceneMethods) {
+        NSString *failure=OrbitMethodMismatch(sceneClass,@"AppSceneViewController",
+            method[0],[method[1] UTF8String],method[2]);
+        if(failure) [mismatches addObject:failure];
+    }
+    NSString *windowAddFailure=OrbitMethodMismatch(UIWindow.class,@"UIWindow",@"didAddSubview:",@encode(void),@[@"@"]);
+    if(windowAddFailure) [mismatches addObject:windowAddFailure];
     Class remoteClass=HostClass(@"FBScene");
-    // A real UIWindow callback catches Swift's deferred addSubview even if
-    // its internal showDock() call bypasses the Objective-C selector hook.
-    compatible=compatible && OrbitMethodMatches(UIWindow.class,@"didAddSubview:",@encode(void),@[@"@"]);
-    compatible=compatible && (OrbitMethodMatches(remoteClass,@"_performUpdateWithoutActivation:",@encode(void),@[@"@?"]) ||
-        OrbitMethodMatches(remoteClass,@"_performUpdateWithoutActivation:",@encode(void),@[@"@"]));
+    NSString *remoteFailure=OrbitMethodMismatch(remoteClass,@"FBScene",@"_performUpdateWithoutActivation:",@encode(void),@[@"@?"]);
+    if(remoteFailure) {
+        remoteFailure=OrbitMethodMismatch(remoteClass,@"FBScene",@"_performUpdateWithoutActivation:",@encode(void),@[@"@"]);
+        if(remoteFailure) [mismatches addObject:remoteFailure];
+    }
     Class parametersClass=HostClass(@"FBSMutableSceneParameters");
-    compatible=compatible && (OrbitMethodMatches(parametersClass,@"updateSettingsWithBlock:",@encode(void),@[@"@?"]) ||
-        OrbitMethodMatches(parametersClass,@"updateSettingsWithBlock:",@encode(void),@[@"@"]));
-    if(!compatible || class_getInstanceMethod(WindowClass,NSSelectorFromString(@"orbit_activate")) ||
-       class_getInstanceMethod(WindowClass,NSSelectorFromString(@"orbit_setVisible:"))) {
+    NSString *parametersFailure=OrbitMethodMismatch(parametersClass,@"FBSMutableSceneParameters",@"updateSettingsWithBlock:",@encode(void),@[@"@?"]);
+    if(parametersFailure) {
+        parametersFailure=OrbitMethodMismatch(parametersClass,@"FBSMutableSceneParameters",@"updateSettingsWithBlock:",@encode(void),@[@"@"]);
+        if(parametersFailure) [mismatches addObject:parametersFailure];
+    }
+    if(class_getInstanceMethod(WindowClass,NSSelectorFromString(@"orbit_activate")) ||
+       class_getInstanceMethod(WindowClass,NSSelectorFromString(@"orbit_setVisible:")))
+        [mismatches addObject:@"DecoratedAppSceneViewController: Orbit selector collision"];
+    if(mismatches.count) {
+        NSDictionary *details=@{
+            @"windowClass":WindowClass?NSStringFromClass(WindowClass):@"<missing>",
+            @"dockClass":DockClass?NSStringFromClass(DockClass):@"<missing>",
+            @"sceneClass":sceneClass?NSStringFromClass(sceneClass):@"<missing>",
+            @"hostingClass":hostingClass?NSStringFromClass(hostingClass):@"<missing>",
+            @"mismatches":mismatches
+        };
+        [LCOrbitLog appendEvent:@"multitask-interface-incompatible" details:details kind:@"runtime"];
+        NSLog(@"[LCFloatingMenu][Multitask] incompatible LC interface: %@",details);
         if(error) *error=[NSError errorWithDomain:@"LCOrbitMultitask" code:1 userInfo:
             @{NSLocalizedDescriptionKey:@"当前 LC 的多任务窗口接口不兼容，未启用全屏接管。"}];
         return NO;

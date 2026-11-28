@@ -63,10 +63,28 @@ static NSString *Status(NSString *reason) {
 static NSArray<NSDictionary *> *ScanInstalledApps(NSMutableArray<NSString *> *diagnostics) {
     NSMutableArray<NSDictionary *> *list=[NSMutableArray array];
     BOOL hostMultitask=[LCOrbitMultitask isEnabled];
-    const char *raw=getenv("LC_HOME_PATH");
-    NSString *home=(raw && raw[0])?[NSString stringWithUTF8String:raw]:nil;
-    if(!home.length) { [diagnostics addObject:@"inventory-error reason=missing-host-home"]; return list; }
-    NSString *privateRoot=[home stringByAppendingPathComponent:@"Documents/Applications"];
+    // Prefer LCSwitcher's public host Documents resolver. In the LC host process
+    // LC_HOME_PATH is not guaranteed to be exported, even though the host's
+    // Documents/Applications and app-group inventory are available.
+    NSString *documents=nil;
+    Class adapter=NSClassFromString(@"LCOrbitSwitcherAdapter");
+    SEL documentsSelector=NSSelectorFromString(@"realHostDocumentsDirectory");
+    if([adapter respondsToSelector:documentsSelector]) {
+        id value=((id(*)(id,SEL))objc_msgSend)(adapter,documentsSelector);
+        if([value isKindOfClass:NSString.class] && [value length]) documents=value;
+    }
+    if(!documents.length) {
+        const char *real=getenv("GNOIX_REAL_DOCUMENTS");
+        if(real && real[0]) documents=[NSString stringWithUTF8String:real];
+    }
+    if(!documents.length) {
+        const char *raw=getenv("LC_HOME_PATH");
+        if(raw && raw[0]) documents=[[NSString stringWithUTF8String:raw] stringByAppendingPathComponent:@"Documents"];
+    }
+    if(!documents.length)
+        documents=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+    if(!documents.length) { [diagnostics addObject:@"inventory-error reason=missing-host-documents"]; return list; }
+    NSString *privateRoot=[documents stringByAppendingPathComponent:@"Applications"];
     NSMutableArray<NSDictionary *> *roots=[NSMutableArray arrayWithObject:
         @{@"path":privateRoot,@"shared":@NO}];
     NSString *group=String([LCOrbitHost appGroupPath]);

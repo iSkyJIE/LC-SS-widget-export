@@ -11,7 +11,21 @@
     id defaults=[self callHostSelector:@"lcUserDefaults"];
     return [defaults isKindOfClass:NSUserDefaults.class]?defaults:NSUserDefaults.standardUserDefaults;
 }
-+ (NSString *)appGroupPath { return [self callHostSelector:@"lcAppGroupPath"]; }
++ (NSString *)appGroupPath {
+    id path=[self callHostSelector:@"lcAppGroupPath"];
+    if([path isKindOfClass:NSString.class] && [path length]) return path;
+    if([path isKindOfClass:NSURL.class] && [path path].length) return [path path];
+    // Current LiveContainer exposes the app-group container through
+    // LCSharedUtils, not necessarily through the older NSUserDefaults shim.
+    Class utils=NSClassFromString(@"LCSharedUtils");
+    SEL selector=NSSelectorFromString(@"appGroupPath");
+    if([utils respondsToSelector:selector]) {
+        id value=((id(*)(id,SEL))objc_msgSend)(utils,selector);
+        if([value isKindOfClass:NSURL.class]) return [value path];
+        if([value isKindOfClass:NSString.class]) return value;
+    }
+    return nil;
+}
 + (NSDictionary *)guestInfo {
     id value=[self callHostSelector:@"guestAppInfo"];
     return [value isKindOfClass:NSDictionary.class]?value:nil;
