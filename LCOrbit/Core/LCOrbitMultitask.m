@@ -46,11 +46,16 @@ static BOOL UsesGnoixBackend(void) {
     return bridge && [bridge respondsToSelector:NSSelectorFromString(@"launchOrToggleAppWithFolderName:dataUUID:")] &&
         [bridge respondsToSelector:NSSelectorFromString(@"minimizeAllSessions")];
 }
+static id GnoixValue(id bridge,NSString *key) {
+    if(!bridge || !key.length) return nil;
+    @try { return [bridge valueForKey:key]; }
+    @catch(__unused NSException *exception) { return nil; }
+}
 static NSArray<NSString *> *GnoixRunningUUIDs(NSString **focusedUUID) {
     id bridge=GnoixBridge();
-    id raw=Call(bridge,@"runningSessionUUIDs");
+    id raw=GnoixValue(bridge,@"runningSessionUUIDs");
     if(focusedUUID) {
-        id focused=Call(bridge,@"focusedSessionUUID");
+        id focused=GnoixValue(bridge,@"focusedSessionUUID");
         *focusedUUID=[focused isKindOfClass:NSString.class]?focused:nil;
     }
     if(![raw isKindOfClass:NSArray.class]) return @[];
@@ -397,7 +402,8 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
 }
 + (BOOL)closeTaskFromOverview:(NSDictionary *)handle error:(NSError **)error {
     NSDictionary *task=[self currentTaskMatchingHandle:handle];
-    if(!task || [task[@"native"] boolValue]) return Fail(error,@"这个任务已退出或发生变化。");
+    if(!task || ([task[@"native"] boolValue] && ![task[@"backend"] isEqual:@"gnoix"]))
+        return Fail(error,@"这个任务已退出或发生变化。");
     return [self closeGuest:task dismissOverview:NO error:error];
 }
 + (id)activeWindow { return [self isEnabled]?ActiveWindow:nil; }
