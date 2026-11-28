@@ -59,15 +59,32 @@
            ((BOOL(*)(id,SEL))objc_msgSend)(NSUserDefaults.class,selector);
 }
 + (BOOL)isHostUI {
-    // A Guest has guestAppInfo even when its bundle lives in the shared App
-    // Group, so its presence takes precedence over all host-class heuristics.
+    NSString *bundlePath=NSBundle.mainBundle.bundlePath ?: @"";
+    // A real Guest/extension must never be promoted to the host merely because
+    // its process can see a framework class from the independent host.
+    if([bundlePath containsString:@"/Documents/Applications/"] ||
+       [bundlePath hasSuffix:@".appex"]) return NO;
+
+    // Gnoix is an independent host. Its bridge is authoritative and must be
+    // checked before LC-only guestAppInfo/isLiveProcess heuristics, which may
+    // also be exported by the host compatibility layer.
+    NSArray<NSString *> *gnoixClasses=@[
+        @"GnoixMultitaskBridge",
+        @"GnoixHostUI.GnoixMultitaskBridge",
+        @"Gnoix.GnoixMultitaskBridge"
+    ];
+    for(NSString *name in gnoixClasses) {
+        Class bridge=NSClassFromString(name);
+        SEL shared=NSSelectorFromString(@"shared");
+        if([bridge respondsToSelector:shared] &&
+           ((id(*)(id,SEL))objc_msgSend)(bridge,shared)!=nil) return YES;
+    }
+
+    // LiveContainer Guest processes are identified by these private selectors.
     if([self guestInfo] || [self isLiveProcess]) return NO;
 
-    // Match LCSwitcher's own LiveContainer host-process detection. Some LC
-    // builds expose the host classes but omit one or more NSUserDefaults
-    // convenience selectors; those missing selectors must not disable the UI.
-    NSString *bundlePath=NSBundle.mainBundle.bundlePath ?: @"";
-    if([bundlePath containsString:@"/Documents/Applications/"]) return NO;
+    // Match LCSwitcher's LiveContainer host-process detection. Some LC builds
+    // expose host classes but omit NSUserDefaults convenience selectors.
     NSArray<NSString *> *hostClasses=@[
         @"DecoratedAppSceneViewController",
         @"LiveContainer.DecoratedAppSceneViewController",
@@ -77,10 +94,7 @@
         @"LiveContainerSwiftUI.PiPManager",
         @"LCMultitaskSceneViewController",
         @"LiveContainer.LCMultitaskSceneViewController",
-        @"LiveContainerSwiftUI.LCMultitaskSceneViewController",
-        @"GnoixMultitaskBridge",
-        @"GnoixHostUI.GnoixMultitaskBridge",
-        @"Gnoix.GnoixMultitaskBridge"
+        @"LiveContainerSwiftUI.LCMultitaskSceneViewController"
     ];
     for(NSString *name in hostClasses) if(NSClassFromString(name)) return YES;
 
