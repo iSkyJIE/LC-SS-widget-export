@@ -233,12 +233,8 @@ static NSDictionary *ReadValues(void) {
     }
     if(!documents.length) {
         const char *lcHome=getenv("LC_HOME_PATH");
-        if(lcHome && lcHome[0]) {
-            NSString *candidate=[[NSString stringWithUTF8String:lcHome] stringByAppendingPathComponent:@"Documents"];
-            BOOL isDirectory=NO;
-            if([NSFileManager.defaultManager fileExistsAtPath:candidate isDirectory:&isDirectory] && isDirectory)
-                documents=candidate;
-        }
+        if(lcHome && lcHome[0])
+            documents=[[NSString stringWithUTF8String:lcHome] stringByAppendingPathComponent:@"Documents"];
     }
     if(!documents.length) {
         const char *home=getenv("HOME");
@@ -249,10 +245,9 @@ static NSDictionary *ReadValues(void) {
                 documents=candidate;
         }
     }
-    BOOL isDirectory=NO;
-    if(!documents.length ||
-       ![NSFileManager.defaultManager fileExistsAtPath:documents isDirectory:&isDirectory] ||
-       !isDirectory) return nil;
+    if(!documents.length) return nil;
+    // LockRoot creates missing parent directories, then validates the final
+    // LCOrbit directory with lstat before opening its no-follow lock file.
     return [documents stringByAppendingPathComponent:@"LCOrbit"];
 }
 + (LCOrbitPreferences *)preferences {
