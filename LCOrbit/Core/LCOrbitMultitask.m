@@ -329,7 +329,8 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
         NSSet *runningSet=[NSSet setWithArray:running];
         for(NSDictionary *guest in inventory) {
             NSString *uuid=[guest[@"uuid"] isKindOfClass:NSString.class]?guest[@"uuid"]:@"";
-            if(!uuid.length || ![runningSet containsObject:uuid] || [guest[@"builtin"] boolValue]) continue;
+            if(!uuid.length || ![runningSet containsObject:uuid] || [guest[@"builtin"] boolValue] ||
+               [guest[@"shared"] boolValue]) continue;
             NSMutableDictionary *task=[guest mutableCopy];
             task[@"native"]=@YES;
             task[@"backend"]=@"gnoix";
@@ -472,6 +473,7 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
 + (BOOL)isCurrentGuest:(NSDictionary *)guest {
     if(![self isEnabled] || [guest[@"builtin"] boolValue]) return NO;
     if(UsesGnoixBackend()) {
+        if([guest[@"shared"] boolValue]) return NO;
         NSString *focused=nil;
         GnoixRunningUUIDs(&focused);
         return focused.length && [focused isEqualToString:guest[@"uuid"]];
@@ -553,7 +555,8 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     NSString *folder=CanonicalFolder(guest[@"folder"]);
     if(!folder.length) return NO;
     if(UsesGnoixBackend()) {
-        return [GnoixRunningUUIDs(NULL) containsObject:guest[@"uuid"]];
+        return ![guest[@"shared"] boolValue] &&
+            [GnoixRunningUUIDs(NULL) containsObject:guest[@"uuid"]];
     }
     if(MatchingNativeTask(guest,NativeTask(guest))) return YES;
     for(LCOrbitTaskWindow *entry in [TaskWindows copy]) {
@@ -617,6 +620,10 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     if(PendingLaunch) return Fail(error,@"另一个应用正在启动，请稍后再试。");
     DismissTaskOverview();
     if(UsesGnoixBackend()) {
+        // Upstream's Gnoix bridge accepts folderName + dataUUID, not a scope
+        // path. Never route a shared install through an ambiguous private path.
+        if([guest[@"shared"] boolValue])
+            return Fail(error,@"独立宿主公开的会话接口暂不支持共享安装目录，未启动可能同名的私有 App。");
         // Revalidate the exact installed entry immediately before handing its
         // folder/data UUID to the independent host. Never launch by bundle ID.
         NSDictionary *fresh=nil;
