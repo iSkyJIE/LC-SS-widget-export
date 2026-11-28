@@ -1239,10 +1239,23 @@ static UIWindow *OverviewWindow;
            focusToken:(NSString *)focusToken excludedToken:(NSString *)excludedToken
           restoredDock:(BOOL)restoredDock error:(NSError **)error {
     BOOL native=[LCOrbitMultitask usesNativeTaskWindows];
-    if(!NSThread.isMainThread||!scene||scene.activationState!=UISceneActivationStateForegroundActive||
-       ![LCOrbitMultitask usesAdaptiveSwitcher]||[LCOrbitMultitask usesSystemMenu]||
-       (!native&&![LCOrbitMultitask isManagingWindows])) {
-        if(error)*error=[NSError errorWithDomain:@"LCOrbitTaskSwitcher" code:1 userInfo:@{NSLocalizedDescriptionKey:@"请在当前 LC 窗口启用自适应多任务后打开任务切换。"}];return NO;
+    // A scene can remain visible while UIKit temporarily marks it
+    // foreground-inactive (for example during an overlay/scene transition).
+    // It is still a valid presentation target; only a background/disconnected
+    // scene must be rejected here.
+    BOOL sceneForeground=scene &&
+        (scene.activationState==UISceneActivationStateForegroundActive ||
+         scene.activationState==UISceneActivationStateForegroundInactive);
+    NSString *rejection=nil;
+    if(!NSThread.isMainThread) rejection=@"任务切换必须在主线程打开。";
+    else if(!scene) rejection=@"未找到当前 LC 窗口场景，请回到 LC 主窗口后重试。";
+    else if(!sceneForeground) rejection=[NSString stringWithFormat:@"当前 LC 窗口尚未处于前台（场景状态：%ld），请回到 LC 主窗口后重试。",(long)scene.activationState];
+    else if(![LCOrbitMultitask usesAdaptiveSwitcher]) rejection=@"请先在当前 LC 窗口选择“自适应”多任务切换模式。";
+    else if([LCOrbitMultitask usesSystemMenu]) rejection=@"当前仍选择 LC 系统多任务菜单，请切换为“自适应”后重试。";
+    else if(!native&&![LCOrbitMultitask isManagingWindows]) rejection=@"LC 多任务尚未启用或窗口管理接口未就绪，请先开启“多任务”并确认微珠已加载到 LC 主程序。";
+    if(rejection) {
+        if(error)*error=[NSError errorWithDomain:@"LCOrbitTaskSwitcher" code:1 userInfo:@{NSLocalizedDescriptionKey:rejection}];
+        return NO;
     }
     if(ActiveLaunchCover.launchWindow.windowScene==scene)return YES;
     [self dismiss];NSMutableArray *tasks=[NSMutableArray array];
