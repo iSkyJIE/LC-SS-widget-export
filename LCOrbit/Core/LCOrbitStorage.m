@@ -1,5 +1,6 @@
 #import "LCOrbitStorage.h"
 #import "LCOrbitHost.h"
+#import <objc/message.h>
 #import <sys/file.h>
 #import <sys/stat.h>
 #import <fcntl.h>
