@@ -1057,6 +1057,31 @@ static void PiPStarting(id manager,SEL selector,id controller) {
 + (BOOL)installHooksWithError:(NSError **)error {
     static BOOL installed=NO;
     if(installed) return YES;
+    // Independent host backend: the upstream plugin exposes GnoixMultitaskBridge
+    // for session control, not LC's decorated-window class hierarchy.
+    Class gnoixClass=NSClassFromString(@"GnoixMultitaskBridge");
+    if(!gnoixClass) gnoixClass=NSClassFromString(@"GnoixHostUI.GnoixMultitaskBridge");
+    if(!gnoixClass) gnoixClass=NSClassFromString(@"Gnoix.GnoixMultitaskBridge");
+    id gnoix=[gnoixClass respondsToSelector:NSSelectorFromString(@"shared")]?
+        ((id(*)(id,SEL))objc_msgSend)(gnoixClass,NSSelectorFromString(@"shared")):nil;
+    if(gnoix) {
+        SEL launch=NSSelectorFromString(@"launchOrToggleAppWithFolderName:dataUUID:");
+        SEL home=NSSelectorFromString(@"minimizeAllSessions");
+        if(![gnoix respondsToSelector:launch] || ![gnoix respondsToSelector:home]) {
+            if(error) *error=[NSError errorWithDomain:@"LCOrbitMultitask" code:2 userInfo:
+                @{NSLocalizedDescriptionKey:@"检测到独立宿主多任务桥接，但缺少启动或最小化会话接口。"}];
+            return NO;
+        }
+        [LCOrbitLog appendEvent:@"multitask-backend-ready" details:@{
+            @"backend":@"gnoix",
+            @"launch":NSStringFromSelector(launch),
+            @"home":NSStringFromSelector(home),
+            @"terminate":@([gnoix respondsToSelector:NSSelectorFromString(@"terminateSessionWithDataUUID:")]),
+            @"runningSessions":@([gnoix respondsToSelector:NSSelectorFromString(@"runningSessionUUIDs")]),
+            @"focusedSession":@([gnoix respondsToSelector:NSSelectorFromString(@"focusedSessionUUID")])
+        } kind:@"runtime"];
+        return YES;
+    }
     WindowClass=HostClass(@"DecoratedAppSceneViewController");
     DockClass=HostClass(@"MultitaskDockManager");
     Class sceneClass=HostClass(@"AppSceneViewController");

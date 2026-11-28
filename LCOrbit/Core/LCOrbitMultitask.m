@@ -35,6 +35,29 @@ static id Call(id object,NSString *name) {
     SEL selector=NSSelectorFromString(name);
     return [object respondsToSelector:selector]?((id(*)(id,SEL))objc_msgSend)(object,selector):nil;
 }
+static id GnoixBridge(void) {
+    Class bridge=NSClassFromString(@"GnoixMultitaskBridge");
+    if(!bridge) bridge=NSClassFromString(@"GnoixHostUI.GnoixMultitaskBridge");
+    if(!bridge) bridge=NSClassFromString(@"Gnoix.GnoixMultitaskBridge");
+    return Call(bridge,@"shared");
+}
+static BOOL UsesGnoixBackend(void) {
+    id bridge=GnoixBridge();
+    return bridge && [bridge respondsToSelector:NSSelectorFromString(@"launchOrToggleAppWithFolderName:dataUUID:")] &&
+        [bridge respondsToSelector:NSSelectorFromString(@"minimizeAllSessions")];
+}
+static NSArray<NSString *> *GnoixRunningUUIDs(NSString **focusedUUID) {
+    id bridge=GnoixBridge();
+    id raw=Call(bridge,@"runningSessionUUIDs");
+    if(focusedUUID) {
+        id focused=Call(bridge,@"focusedSessionUUID");
+        *focusedUUID=[focused isKindOfClass:NSString.class]?focused:nil;
+    }
+    if(![raw isKindOfClass:NSArray.class]) return @[];
+    NSMutableArray *valid=[NSMutableArray array];
+    for(id value in raw) if([value isKindOfClass:NSString.class] && [value length]) [valid addObject:value];
+    return [valid copy];
+}
 static NSUserDefaults *SharedDefaults(void) {
     // Match LiveContainer's LCUtils.appGroupUserDefault behavior: use the
     // app-group suite when available, otherwise fall back to standard defaults.
@@ -136,6 +159,9 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     return [LCOrbitHost isHostUI] && (!module || [module boolValue]) && [defaults boolForKey:EnabledKey];
 }
 + (BOOL)isManagingWindows {
+    // Gnoix owns its native session windows; FloatingMenu only routes commands
+    // through its public bridge and must never apply LC virtual-window hooks.
+    if(UsesGnoixBackend()) return NO;
     return [self isEnabled] && ![self usesSystemMenu] && SharedDefaults() &&
         ([self usesAdaptiveSwitcher]?![self usesNativeTaskWindows]:[SharedDefaults() integerForKey:@"LCMultitaskMode"]==0);
 }
@@ -207,9 +233,17 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     DismissTaskOverview();
     LCOrbitPreferences *defaults=[LCOrbitStorage preferences];
     if(enabled) {
-        if(!SharedDefaults() || ![self respondsToSelector:@selector(installHooksWithError:)])
-            return Fail(error,@"当前 LC 未提供可用的多任务接口。");
-        if(![self installHooksWithError:error]) return NO;
+        // The independent host exposes GnoixMultitaskBridge instead of LC's
+        // DecoratedAppSceneViewController / MultitaskDockManager classes.
+        // Its native session manager is the backend; do not require LC hooks.
+        if(UsesGnoixBackend()) {
+            if(![self respondsToSelector:@selector(installHooksWithError:)] ||
+               ![self installHooksWithError:error]) return NO;
+        } else {
+            if(!SharedDefaults() || ![self respondsToSelector:@selector(installHooksWithError:)])
+                return Fail(error,@"当前宿主未提供可用的多任务接口。");
+            if(![self installHooksWithError:error]) return NO;
+        }
         [defaults setBool:YES forKey:EnabledKey];
         NSError *writeError=[LCOrbitStorage lastError];
         if(writeError) { if(error) *error=writeError;return NO; }
@@ -284,6 +318,22 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
 + (NSArray<NSDictionary *> *)runningTasksForApps:(NSArray<NSDictionary *> *)inventory {
     if(!NSThread.isMainThread || ![self isEnabled]) return @[];
     NSMutableArray *tasks=[NSMutableArray array];
+    if(UsesGnoixBackend()) {
+        NSString *focused=nil;
+        NSArray<NSString *> *running=GnoixRunningUUIDs(&focused);
+        NSSet *runningSet=[NSSet setWithArray:running];
+        for(NSDictionary *guest in inventory) {
+            NSString *uuid=[guest[@"uuid"] isKindOfClass:NSString.class]?guest[@"uuid"]:@"";
+            if(!uuid.length || ![runningSet containsObject:uuid] || [guest[@"builtin"] boolValue]) continue;
+            NSMutableDictionary *task=[guest mutableCopy];
+            task[@"native"]=@YES;
+            task[@"backend"]=@"gnoix";
+            task[@"active"]=@([uuid isEqualToString:focused]);
+            task[@"token"]=[NSString stringWithFormat:@"gnoix-native:%@:%@",uuid,guest[@"identity"]?:guest[@"path"]?:@""];
+            [tasks addObject:task];
+        }
+        return tasks;
+    }
     for(LCOrbitTaskWindow *entry in [TaskWindows copy]) {
         id window=entry.window,scene=Call(window,@"appSceneVC");
         SEL running=NSSelectorFromString(@"isAppRunning");
@@ -323,9 +373,18 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     if(!task) return Fail(error,@"这个任务已退出或重新启动，请重新打开任务切换。");
     DismissTaskOverview();
     if([task[@"native"] boolValue]) {
-        Class manager=NativeManager();SEL activate=NSSelectorFromString(@"openExistingAppWindowWithDataUUID:");
-        if([manager respondsToSelector:activate] &&
-           ((BOOL(*)(id,SEL,id))objc_msgSend)(manager,activate,task[@"uuid"])) return YES;
+        if([task[@"backend"] isEqual:@"gnoix"]) {
+            id bridge=GnoixBridge();
+            SEL launch=NSSelectorFromString(@"launchOrToggleAppWithFolderName:dataUUID:");
+            if([bridge respondsToSelector:launch]) {
+                ((void(*)(id,SEL,id,id))objc_msgSend)(bridge,launch,task[@"path"],task[@"uuid"]);
+                return YES;
+            }
+        } else {
+            Class manager=NativeManager();SEL activate=NSSelectorFromString(@"openExistingAppWindowWithDataUUID:");
+            if([manager respondsToSelector:activate] &&
+               ((BOOL(*)(id,SEL,id))objc_msgSend)(manager,activate,task[@"uuid"])) return YES;
+        }
     } else {
         id window=task[@"window"];SEL activate=NSSelectorFromString(@"orbit_activate");
         if([window respondsToSelector:activate]) { ((void(*)(id,SEL))objc_msgSend)(window,activate);return YES; }
@@ -406,6 +465,11 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
 }
 + (BOOL)isCurrentGuest:(NSDictionary *)guest {
     if(![self isEnabled] || [guest[@"builtin"] boolValue]) return NO;
+    if(UsesGnoixBackend()) {
+        NSString *focused=nil;
+        GnoixRunningUUIDs(&focused);
+        return focused.length && [focused isEqualToString:guest[@"uuid"]];
+    }
     NSDictionary *native=NativeTask(guest);
     if(MatchingNativeTask(guest,native)) return [native[@"active"] boolValue];
     for(LCOrbitTaskWindow *entry in TaskWindows)
@@ -460,6 +524,13 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
 + (void)showHome {
     if(![self isEnabled]) return;
     DismissTaskOverview();
+    if(UsesGnoixBackend()) {
+        id bridge=GnoixBridge();
+        SEL minimize=NSSelectorFromString(@"minimizeAllSessions");
+        if([bridge respondsToSelector:minimize])
+            ((void(*)(id,SEL))objc_msgSend)(bridge,minimize);
+        return;
+    }
     if([SharedDefaults() integerForKey:@"LCMultitaskMode"]==1) {
         Class service=NSClassFromString(@"LCOrbitGuestService");
         SEL home=NSSelectorFromString(@"launchGuestPath:uuid:error:");
@@ -475,6 +546,9 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
        !TaskPathComponent(guest[@"path"]) || !TaskPathComponent(guest[@"uuid"])) return NO;
     NSString *folder=CanonicalFolder(guest[@"folder"]);
     if(!folder.length) return NO;
+    if(UsesGnoixBackend()) {
+        return [GnoixRunningUUIDs(NULL) containsObject:guest[@"uuid"]];
+    }
     if(MatchingNativeTask(guest,NativeTask(guest))) return YES;
     for(LCOrbitTaskWindow *entry in [TaskWindows copy]) {
         id window=entry.window;
@@ -494,6 +568,14 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
 + (BOOL)closeGuest:(NSDictionary *)guest dismissOverview:(BOOL)dismissOverview error:(NSError **)error {
     if(![self isRunningGuest:guest]) return Fail(error,@"目标任务未运行或身份已变化，未关闭其他任务。");
     if(dismissOverview) DismissTaskOverview();
+    if(UsesGnoixBackend()) {
+        id bridge=GnoixBridge();
+        SEL terminate=NSSelectorFromString(@"terminateSessionWithDataUUID:");
+        if(![bridge respondsToSelector:terminate])
+            return Fail(error,@"独立宿主没有提供结束指定会话的接口。");
+        ((void(*)(id,SEL,id))objc_msgSend)(bridge,terminate,guest[@"uuid"]);
+        return YES;
+    }
     if(MatchingNativeTask(guest,NativeTask(guest)))
         return Fail(error,@"当前 LC 的公开原生窗口接口不提供指定任务关闭方法，请使用 LC 原生窗口的关闭按钮。");
     NSString *folder=CanonicalFolder(guest[@"folder"]);
@@ -528,6 +610,26 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
         return Fail(error,@"应用暂不可多任务启动，请先从 LC 启动。");
     if(PendingLaunch) return Fail(error,@"另一个应用正在启动，请稍后再试。");
     DismissTaskOverview();
+    if(UsesGnoixBackend()) {
+        // Revalidate the exact installed entry immediately before handing its
+        // folder/data UUID to the independent host. Never launch by bundle ID.
+        NSDictionary *fresh=nil;
+        for(NSDictionary *candidate in [NSClassFromString(@"LCOrbitGuestService") respondsToSelector:NSSelectorFromString(@"installedApps")] ?
+            ((id(*)(id,SEL))objc_msgSend)(NSClassFromString(@"LCOrbitGuestService"),NSSelectorFromString(@"installedApps")) : @[]) {
+            if([candidate[@"identity"] isEqual:guest[@"identity"]] &&
+               [candidate[@"folder"] isEqual:guest[@"folder"]] &&
+               [candidate[@"path"] isEqual:guest[@"path"]] &&
+               [candidate[@"uuid"] isEqual:guest[@"uuid"]]) { fresh=candidate; break; }
+        }
+        if(!fresh || ![fresh[@"launchable"] boolValue])
+            return Fail(error,@"目标应用记录已变化或不可启动，请刷新应用列表。");
+        id bridge=GnoixBridge();
+        SEL launch=NSSelectorFromString(@"launchOrToggleAppWithFolderName:dataUUID:");
+        if(![bridge respondsToSelector:launch])
+            return Fail(error,@"独立宿主没有提供应用启动/切换接口。");
+        ((void(*)(id,SEL,id,id))objc_msgSend)(bridge,launch,fresh[@"path"],fresh[@"uuid"]);
+        return YES;
+    }
     NSDictionary *native=NativeTask(guest);
     if(native) {
         if(!MatchingNativeTask(guest,native)) return Fail(error,@"系统任务尚未就绪或应用作用域已变化，请稍后重试。");
