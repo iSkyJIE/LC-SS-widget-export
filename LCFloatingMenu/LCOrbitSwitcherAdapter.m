@@ -309,26 +309,11 @@ static BOOL FMModelFlag(id object, NSString *key) {
         NSLog(@"[LCFloatingMenu][Gnoix] launchOrToggle accepted identity=%@",fresh[@"identity"]);
         return YES;
     }
-    Class cls = FMLCSwitcherClass();
-    SEL selector = NSSelectorFromString(@"presentTransitionAndSwitchToApp:completion:");
-    if (![self isAvailable] || ![cls respondsToSelector:selector])
-        return FMAdapterFail(error, 1, @"没有检测到 LCSwitcher。请确认 LCSwitcher 已安装并注入当前进程。");
-    if (FMAdapterFlag(app[@"shared"])) {
-        // LCSwitcher's current public launcher resolves private Documents/Applications
-        // paths only. Keep shared-app launches on FloatingMenu's scope-aware service.
-        return [LCOrbitGuestService launchGuest:app error:error];
-    }
-    id upstream = [self freshUpstreamAppForDictionary:app];
-    if (!upstream)
-        return FMAdapterFail(error, 2, @"无法构造 LCSwitcher 应用记录，请刷新应用列表。");
-
-    // The upstream method invokes setupIfNeeded internally and performs the
-    // handoff asynchronously. Do not block the main thread waiting for completion.
-    ((void (*)(id, SEL, id, id))objc_msgSend)(cls, selector, upstream, ^(BOOL finished) {
-        if (!finished) NSLog(@"[LCFloatingMenu][LCSwitcher] app handoff did not finish: %@",
-            FMAdapterString(app[@"identity"]));
-    });
-    return YES;
+    // LiveContainer also routes through FloatingMenu's own host adapter.
+    // The public LCSwitcher convenience method calls setupIfNeeded internally,
+    // which installs a second bead/drawer. LCOrbitGuestService already handles
+    // classic URL launching and the guarded LC virtual/native multitask APIs.
+    return [LCOrbitGuestService launchGuest:app error:error];
 }
 
 + (BOOL)launchGuestPath:(NSString *)path uuid:(NSString *)uuid error:(NSError **)error {
@@ -347,14 +332,11 @@ static BOOL FMModelFlag(id object, NSString *key) {
         return YES;
     }
 
-    Class cls = FMLCSwitcherClass();
-    SEL selector = NSSelectorFromString(@"presentTransitionAndReturnHomeWithCompletion:");
-    if (![self isAvailable] || ![cls respondsToSelector:selector])
-        return FMAdapterFail(error, 1, @"没有检测到 LCSwitcher，无法调用返回主页接口。");
-    ((void (*)(id, SEL, id))objc_msgSend)(cls, selector, ^(BOOL finished) {
-        if (!finished) NSLog(@"[LCFloatingMenu][LCSwitcher] return-home handoff did not finish");
-    });
-    return YES;
+    if([LCOrbitMultitask isEnabled]) {
+        [LCOrbitMultitask showHome];
+        return YES;
+    }
+    return [LCOrbitGuestService launchGuestPath:@"ui" uuid:nil error:error];
 }
 
 @end
