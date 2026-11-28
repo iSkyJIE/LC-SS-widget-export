@@ -99,19 +99,37 @@ static void DismissTaskOverview(void) {
     Class switcher=NSClassFromString(@"LCOrbitTaskSwitcher");SEL dismiss=NSSelectorFromString(@"dismiss");
     if([switcher respondsToSelector:dismiss]) ((void(*)(id,SEL))objc_msgSend)(switcher,dismiss);
 }
+static NSString *CanonicalFolder(id path);
 static NSDictionary *NativeTask(NSDictionary *guest) {
     if(![guest isKindOfClass:NSDictionary.class] ||
-       ![guest[@"path"] isKindOfClass:NSString.class] ||
+       ![guest[@"bundle"] isKindOfClass:NSString.class] ||
        ![guest[@"uuid"] isKindOfClass:NSString.class] ||
-       [SharedDefaults() integerForKey:@"LCMultitaskMode"]!=1) return nil;
-    Class manager=NativeMultitaskManager();
+       ![guest[@"folder"] isKindOfClass:NSString.class]) return nil;
+    Class manager=NativeManager();
+    SEL descriptor=NSSelectorFromString(@"orbitTaskForBundleId:dataUUID:");
+    if([manager respondsToSelector:descriptor]) {
+        id value=((id(*)(id,SEL,id,id))objc_msgSend)(manager,descriptor,guest[@"bundle"],guest[@"uuid"]);
+        if(![value isKindOfClass:NSDictionary.class] || ![value[@"running"] boolValue] ||
+           ![value[@"bundle"] isEqual:guest[@"bundle"]] ||
+           ![value[@"container"] isEqual:guest[@"uuid"]] ||
+           ![CanonicalFolder(value[@"folder"]) isEqual:CanonicalFolder(guest[@"folder"])]) return nil;
+        NSMutableDictionary *task=[value mutableCopy];
+        task[@"backend"]=@"lc-native";
+        task[@"active"]=@([value[@"active"] boolValue]);
+        task[@"token"]=[value[@"token"] isKindOfClass:NSString.class] && [value[@"token"] length]?
+            value[@"token"]:[NSString stringWithFormat:@"lc-native:%@:%@",guest[@"uuid"],value[@"sceneIdentifier"]?:@""];
+        return task;
+    }
+    // Compatibility for stock LC native windows that predate the Orbit task
+    // descriptor bridge. They can still be activated, but have no focus token.
+    if([SharedDefaults() integerForKey:@"LCMultitaskMode"]!=1) return nil;
     SEL query=NSSelectorFromString(@"isUsingWithContainer:");
-    if(![manager respondsToSelector:query] ||
-       !((BOOL(*)(id,SEL,id))objc_msgSend)(manager,query,guest[@"uuid"])) return nil;
-    // LiveContainer's public MultitaskManager exposes only the container-running
-    // query. Bundle and folder identity come from the freshly scanned LC inventory.
-    return @{@"running":@YES,@"bundle":guest[@"path"],@"container":guest[@"uuid"],
-        @"folder":guest[@"folder"]?:@"",@"active":@NO};
+    Class legacy=NativeMultitaskManager();
+    if(![legacy respondsToSelector:query] ||
+       !((BOOL(*)(id,SEL,id))objc_msgSend)(legacy,query,guest[@"uuid"])) return nil;
+    return @{@"running":@YES,@"bundle":guest[@"bundle"],@"container":guest[@"uuid"],
+        @"folder":guest[@"folder"],@"active":@NO,@"backend":@"lc-native",
+        @"token":[NSString stringWithFormat:@"lc-native:%@",guest[@"uuid"]]};
 }
 static BOOL TaskPathComponent(id value) {
     return [value isKindOfClass:NSString.class] && [value length] &&
@@ -124,7 +142,7 @@ static NSString *CanonicalFolder(id path) {
 }
 static BOOL MatchingNativeTask(NSDictionary *guest,NSDictionary *task) {
     NSString *folder=CanonicalFolder(guest[@"folder"]);
-    return folder.length && [task[@"running"] boolValue] && [task[@"bundle"] isEqual:guest[@"path"]] &&
+    return folder.length && [task[@"running"] boolValue] && [task[@"bundle"] isEqual:guest[@"bundle"]] &&
         [task[@"container"] isEqual:guest[@"uuid"]] && [folder isEqual:CanonicalFolder(task[@"folder"])];
 }
 static NSString *AutomaticPiPIdentity(NSDictionary *guest) {
@@ -174,9 +192,17 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
 + (BOOL)usesNativeTaskWindows {
     if(![self usesAdaptiveSwitcher]||[self taskSwitcherPresentation]!=1) return NO;
     Class manager=NativeManager();
-    SEL open=NSSelectorFromString(@"openAppWindowWithDisplayName:dataUUID:bundleId:pidCallback:");
-    SEL existing=NSSelectorFromString(@"openExistingAppWindowWithDataUUID:");
-    return [manager respondsToSelector:open] && [manager respondsToSelector:existing];
+    SEL supports=NSSelectorFromString(@"orbitSupportsNativeTaskWindows");
+    SEL open=NSSelectorFromString(@"orbitOpenAppWindowWithDisplayName:bundleId:dataUUID:completionHandler:");
+    SEL tasks=NSSelectorFromString(@"orbitRunningTasks");
+    SEL descriptor=NSSelectorFromString(@"orbitTaskForBundleId:dataUUID:");
+    SEL activate=NSSelectorFromString(@"orbitActivateTaskWithBundleId:dataUUID:");
+    SEL home=NSSelectorFromString(@"orbitShowHome");
+    if(![manager respondsToSelector:supports] ||
+       !((BOOL(*)(id,SEL))objc_msgSend)(manager,supports)) return NO;
+    return [manager respondsToSelector:open] && [manager respondsToSelector:tasks] &&
+        [manager respondsToSelector:descriptor] && [manager respondsToSelector:activate] &&
+        [manager respondsToSelector:home];
 }
 + (NSInteger)taskSwitcherPresentation {
     id presentation=[[LCOrbitStorage preferences] objectForKey:SwitcherPresentationKey];
@@ -359,8 +385,11 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
         NSDictionary *native=NativeTask(guest);
         if(!MatchingNativeTask(guest,native)) continue;
         NSMutableDictionary *task=[guest mutableCopy];
-        task[@"native"]=@YES;task[@"active"]=@NO;
-        task[@"token"]=[NSString stringWithFormat:@"lc-native:%@",guest[@"uuid"]];
+        task[@"native"]=@YES;
+        task[@"backend"]=native[@"backend"]?:@"lc-native";
+        task[@"active"]=native[@"active"]?:@NO;
+        task[@"token"]=native[@"token"]?:[NSString stringWithFormat:@"lc-native:%@",guest[@"uuid"]];
+        task[@"sceneIdentifier"]=native[@"sceneIdentifier"]?:@"";
         [tasks addObject:task];
     }
     return tasks;
@@ -387,9 +416,13 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
                 return YES;
             }
         } else {
-            Class manager=NativeManager();SEL activate=NSSelectorFromString(@"openExistingAppWindowWithDataUUID:");
+            Class manager=NativeManager();
+            SEL activate=NSSelectorFromString(@"orbitActivateTaskWithBundleId:dataUUID:");
             if([manager respondsToSelector:activate] &&
-               ((BOOL(*)(id,SEL,id))objc_msgSend)(manager,activate,task[@"uuid"])) return YES;
+               ((BOOL(*)(id,SEL,id,id))objc_msgSend)(manager,activate,task[@"bundle"],task[@"uuid"])) return YES;
+            SEL legacy=NSSelectorFromString(@"openExistingAppWindowWithDataUUID:");
+            if([manager respondsToSelector:legacy] &&
+               ((BOOL(*)(id,SEL,id))objc_msgSend)(manager,legacy,task[@"uuid"])) return YES;
         }
     } else {
         id window=task[@"window"];SEL activate=NSSelectorFromString(@"orbit_activate");
@@ -403,7 +436,8 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
 }
 + (BOOL)closeTaskFromOverview:(NSDictionary *)handle error:(NSError **)error {
     NSDictionary *task=[self currentTaskMatchingHandle:handle];
-    if(!task || ([task[@"native"] boolValue] && ![task[@"backend"] isEqual:@"gnoix"]))
+    if(!task || ([task[@"native"] boolValue] &&
+        ![task[@"backend"] isEqual:@"gnoix"] && ![task[@"backend"] isEqual:@"lc-native"]))
         return Fail(error,@"这个任务已退出或发生变化。");
     return [self closeGuest:task dismissOverview:NO error:error];
 }
@@ -539,6 +573,12 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
             ((void(*)(id,SEL))objc_msgSend)(bridge,minimize);
         return;
     }
+    if([self usesNativeTaskWindows]) {
+        Class manager=NativeManager();
+        SEL home=NSSelectorFromString(@"orbitShowHome");
+        if([manager respondsToSelector:home] &&
+           ((BOOL(*)(id,SEL))objc_msgSend)(manager,home)) return;
+    }
     if([SharedDefaults() integerForKey:@"LCMultitaskMode"]==1) {
         Class service=NSClassFromString(@"LCOrbitGuestService");
         SEL home=NSSelectorFromString(@"launchGuestPath:uuid:error:");
@@ -585,8 +625,13 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
         ((void(*)(id,SEL,id))objc_msgSend)(bridge,terminate,guest[@"uuid"]);
         return YES;
     }
-    if(MatchingNativeTask(guest,NativeTask(guest)))
-        return Fail(error,@"当前 LC 的公开原生窗口接口不提供指定任务关闭方法，请使用 LC 原生窗口的关闭按钮。");
+    if(MatchingNativeTask(guest,NativeTask(guest))) {
+        Class manager=NativeManager();
+        SEL close=NSSelectorFromString(@"orbitCloseTaskWithBundleId:dataUUID:");
+        if([manager respondsToSelector:close] &&
+           ((BOOL(*)(id,SEL,id,id))objc_msgSend)(manager,close,guest[@"bundle"],guest[@"uuid"])) return YES;
+        return Fail(error,@"当前 LC 未能关闭指定的原生任务窗口。");
+    }
     NSString *folder=CanonicalFolder(guest[@"folder"]);
     for(LCOrbitTaskWindow *entry in [TaskWindows copy]) {
         id window=entry.window;
@@ -646,10 +691,14 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     NSDictionary *native=NativeTask(guest);
     if(native) {
         if(!MatchingNativeTask(guest,native)) return Fail(error,@"系统任务尚未就绪或应用作用域已变化，请稍后重试。");
-        Class manager=NativeManager();SEL activate=NSSelectorFromString(@"openExistingAppWindowWithDataUUID:");
+        Class manager=NativeManager();
+        SEL activate=NSSelectorFromString(@"orbitActivateTaskWithBundleId:dataUUID:");
         if([manager respondsToSelector:activate] &&
-           ((BOOL(*)(id,SEL,id))objc_msgSend)(manager,activate,guest[@"uuid"])) return YES;
-        return Fail(error,@"LC 未能重新打开该原生任务窗口。");
+           ((BOOL(*)(id,SEL,id,id))objc_msgSend)(manager,activate,guest[@"bundle"],guest[@"uuid"])) return YES;
+        SEL legacy=NSSelectorFromString(@"openExistingAppWindowWithDataUUID:");
+        if([manager respondsToSelector:legacy] &&
+           ((BOOL(*)(id,SEL,id))objc_msgSend)(manager,legacy,guest[@"uuid"])) return YES;
+        return Fail(error,@"LC 未能重新激活该原生自适应任务窗口。");
     }
     if(![self usesAdaptiveSwitcher] && ![self usesSystemMenu] && [SharedDefaults() integerForKey:@"LCMultitaskMode"]!=0)
         return Fail(error,@"微珠全屏多任务需要虚拟窗口，请在 LC 多任务设置中选择虚拟窗口；系统模式保留 LC 当前设置。");
@@ -674,14 +723,14 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     SEL launch=NSSelectorFromString(@"launchMultitaskGuestApp:completionHandler:");
     if([self usesNativeTaskWindows]) {
         Class manager=NativeManager();
-        SEL open=NSSelectorFromString(@"openAppWindowWithDisplayName:dataUUID:bundleId:pidCallback:");
+        SEL open=NSSelectorFromString(@"orbitOpenAppWindowWithDisplayName:bundleId:dataUUID:completionHandler:");
         if(![manager respondsToSelector:open])
-            return Fail(error,@"当前 LC 未提供原生多任务窗口启动接口。");
+            return Fail(error,@"当前 LC 未提供原生自适应多任务窗口接口。");
         Class sharedUtils=NSClassFromString(@"LCSharedUtils");
         SEL resolve=NSSelectorFromString(@"findBundleWithBundleId:isSharedAppOut:");
         bool shared=false;
         id resolved=[sharedUtils respondsToSelector:resolve]?
-            ((id(*)(id,SEL,id,bool*))objc_msgSend)(sharedUtils,resolve,guest[@"path"],&shared):nil;
+            ((id(*)(id,SEL,id,bool*))objc_msgSend)(sharedUtils,resolve,guest[@"bundle"],&shared):nil;
         if(![CanonicalFolder(Call(resolved,@"bundlePath")) isEqual:CanonicalFolder(guest[@"folder"])])
             return Fail(error,@"目标 App 的作用域与 LC 解析结果不一致，未启动其他同名应用。");
         NSUUID *token=NSUUID.UUID;PendingLaunch=token;PendingGuest=[guest copy];
@@ -689,10 +738,12 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
             if(NSThread.isMainThread) FinishLaunch(token,pid,failure);
             else dispatch_async(dispatch_get_main_queue(),^{FinishLaunch(token,pid,failure);});
         };
+        // This LC bridge explicitly marks the scene adaptive. The older
+        // openAppWindow... selector creates a non-adaptive native window.
         ((void(*)(id,SEL,id,id,id,id))objc_msgSend)(manager,open,
-            guest[@"title"]?:guest[@"path"],guest[@"uuid"],guest[@"path"],completion);
+            guest[@"title"]?:guest[@"path"],guest[@"bundle"],guest[@"uuid"],completion);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,30*NSEC_PER_SEC),dispatch_get_main_queue(),^{
-            if(PendingLaunch==token) { NSError *timeout=nil;Fail(&timeout,@"系统窗口启动超时，请从 LC 检查应用状态。");FinishLaunch(token,nil,timeout); }
+            if(PendingLaunch==token) { NSError *timeout=nil;Fail(&timeout,@"原生自适应窗口启动超时，请从 LC 检查应用状态。");FinishLaunch(token,nil,timeout); }
         });
         return YES;
     }

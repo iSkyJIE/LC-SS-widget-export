@@ -410,6 +410,19 @@ static UIWindow *OverviewWindow;
             // The real controller and view stay in the original window; the
             // transparent overview is the sole touch surface for gestures.
             placement.view.userInteractionEnabled=NO;placement.view.accessibilityElementsHidden=YES;
+        } else if([task[@"native"] boolValue]) {
+            card.preview.backgroundColor=[UIColor colorWithWhite:.16 alpha:1];
+            card.preview.layer.borderWidth=.5;
+            card.preview.layer.borderColor=[UIColor.whiteColor colorWithAlphaComponent:.20].CGColor;
+            card.centerIcon=[[UIImageView alloc] initWithImage:card.icon.image];
+            card.centerIcon.accessibilityIdentifier=[@"orbit.task.center-icon." stringByAppendingString:token];
+            card.centerIcon.contentMode=UIViewContentModeScaleAspectFit;
+            card.centerIcon.tintColor=UIColor.whiteColor;
+            card.centerIcon.layer.cornerRadius=18;
+            card.centerIcon.layer.cornerCurve=kCACornerCurveContinuous;
+            card.centerIcon.clipsToBounds=YES;
+            [card.preview addSubview:card.centerIcon];
+            card.accessibilityHint=@"轻点切换到此原生自适应窗口";
         } else {
             if(self.activePreviewOnly && !TaskUsesPiP(controller)) {
                 // The overview lives in a *higher UIWindow*. Any opaque icon
@@ -559,8 +572,9 @@ static UIWindow *OverviewWindow;
     self.pages.contentSize=CGSizeMake(width+self.stride*lastPage,height);
     for(NSUInteger index=0;index<self.cards.count;index++) {
         LCOrbitTaskCard *card=self.cards[index];
-        CGSize source=card.placement.view.bounds.size;
-        CGFloat aspect=source.height>0&&source.width>0?source.width/source.height:maxCardWidth/previewHeight;
+        CGSize source=card.placement?card.placement.view.bounds.size:CGSizeZero;
+        CGFloat aspect=source.height>0&&source.width>0?source.width/source.height:
+            (self.gridPresentation?1.15:maxCardWidth/previewHeight);
         CGFloat cardWidth=MIN(maxCardWidth,previewHeight*aspect),cardHeight=MIN(previewHeight,maxCardWidth/aspect);
         NSUInteger slot=index%self.cardsPerPage;
         CGFloat centerX=self.gridPresentation?gridInset+(slot%columns+.5)*cellWidth:deckCenterX;
@@ -798,7 +812,7 @@ static UIWindow *OverviewWindow;
     [self runTransitionWithDuration:.30 damping:1 velocity:speed animations:^{
         card.transform=CGAffineTransformConcat(card.transform,CGAffineTransformMakeTranslation(0,-travel));
         card.alpha=0;
-        card.placement.view.alpha=0;
+        if(card.placement)card.placement.view.alpha=0;
         [weakSelf updateLiveGeometry];
     } completion:^{[weakSelf performTaskAtIndex:index close:YES];}];
 }
@@ -813,7 +827,7 @@ static UIWindow *OverviewWindow;
             other.name.alpha=0;
             if(other==card)continue;
             other.alpha=0;
-            other.placement.view.alpha=0;
+            if(other.placement)other.placement.view.alpha=0;
         }
         card.alpha=1;
         card.preview.alpha=card.placement?0:1;
@@ -985,7 +999,7 @@ static UIWindow *OverviewWindow;
         }
         if(placement) [self.placements addObject:placement];
         card.alpha=1;
-        placement.view.alpha=1;
+        if(placement)placement.view.alpha=1;
         [self updateDeck];
         [self updateLiveGeometry];
         NSString *message=error.localizedDescription?:@"此任务已结束或发生变化。";
@@ -1175,7 +1189,10 @@ static UIWindow *OverviewWindow;
 }
 - (void)validateTasks:(CADisplayLink *)link {
     if(self.restoring||link.timestamp-self.lastValidation<.8)return;self.lastValidation=link.timestamp;
-    if(![LCOrbitMultitask usesAdaptiveSwitcher]||[LCOrbitMultitask usesNativeTaskWindows]||![LCOrbitMultitask isManagingWindows]||!CGRectEqualToRect(self.hostScene.coordinateSpace.bounds,self.sceneBounds)){[LCOrbitTaskSwitcher dismiss];return;}
+    BOOL native=[LCOrbitMultitask usesNativeTaskWindows];
+    if(![LCOrbitMultitask usesAdaptiveSwitcher]||[LCOrbitMultitask usesSystemMenu]||
+       (!native&&![LCOrbitMultitask isManagingWindows])||
+       !CGRectEqualToRect(self.hostScene.coordinateSpace.bounds,self.sceneBounds)){[LCOrbitTaskSwitcher dismiss];return;}
     NSArray *running=self.apps?[LCOrbitMultitask runningTasksForApps:self.apps]:[LCOrbitMultitask runningTasks];
     for(NSDictionary *task in self.tasks) { BOOL exists=NO;for(NSDictionary *current in running)if([current[@"token"] isEqual:task[@"token"]]&&current[@"window"]==task[@"window"])exists=YES;if(!exists){[LCOrbitTaskSwitcher dismiss];return;} }
     for(LCOrbitTaskPlacement *placement in self.placements) {
@@ -1221,15 +1238,23 @@ static UIWindow *OverviewWindow;
           iconProvider:(LCOrbitTaskDockIconProvider)provider launchHandler:(void (^)(NSDictionary *))handler
            focusToken:(NSString *)focusToken excludedToken:(NSString *)excludedToken
           restoredDock:(BOOL)restoredDock error:(NSError **)error {
-    if(!NSThread.isMainThread||!scene||scene.activationState!=UISceneActivationStateForegroundActive||![LCOrbitMultitask usesAdaptiveSwitcher]||[LCOrbitMultitask usesNativeTaskWindows]||![LCOrbitMultitask isManagingWindows]) {
-        if(error)*error=[NSError errorWithDomain:@"LCOrbitTaskSwitcher" code:1 userInfo:@{NSLocalizedDescriptionKey:@"请在当前 LC 窗口启用原生自适应多任务后打开任务切换。"}];return NO;
+    BOOL native=[LCOrbitMultitask usesNativeTaskWindows];
+    if(!NSThread.isMainThread||!scene||scene.activationState!=UISceneActivationStateForegroundActive||
+       ![LCOrbitMultitask usesAdaptiveSwitcher]||[LCOrbitMultitask usesSystemMenu]||
+       (!native&&![LCOrbitMultitask isManagingWindows])) {
+        if(error)*error=[NSError errorWithDomain:@"LCOrbitTaskSwitcher" code:1 userInfo:@{NSLocalizedDescriptionKey:@"请在当前 LC 窗口启用自适应多任务后打开任务切换。"}];return NO;
     }
     if(ActiveLaunchCover.launchWindow.windowScene==scene)return YES;
     [self dismiss];NSMutableArray *tasks=[NSMutableArray array];
     for(NSDictionary *task in (apps?[LCOrbitMultitask runningTasksForApps:apps]:[LCOrbitMultitask runningTasks])) {
         UIViewController *controller=task[@"window"];
-        if([task[@"native"] boolValue]||![controller isKindOfClass:UIViewController.class]||![task[@"token"] isKindOfClass:NSString.class])continue;
-        if([task[@"token"] isEqual:excludedToken])continue;
+        if(![task[@"token"] isKindOfClass:NSString.class]||![task[@"token"] length]||
+           [task[@"token"] isEqual:excludedToken])continue;
+        if([task[@"native"] boolValue]) {
+            [tasks addObject:task];
+            continue;
+        }
+        if(![controller isKindOfClass:UIViewController.class])continue;
         if(controller.isViewLoaded&&controller.view.superview&&controller.view.window.windowScene==scene)[tasks addObject:task];
     }
     if(!tasks.count&&!apps.count){[LCOrbitMultitask showHome];return YES;}
@@ -1242,10 +1267,13 @@ static UIWindow *OverviewWindow;
         for(NSDictionary *task in tasks)if([task[@"active"] boolValue]){liveWindow=task[@"window"];break;}
     }
     NSMutableArray *placements=[NSMutableArray array];
-    for(NSDictionary *task in tasks)if(!TaskUsesPiP(task[@"window"]) &&
-            (!activePreviewOnly || task[@"window"]==liveWindow)) {
-        LCOrbitTaskPlacement *placement=[[LCOrbitTaskPlacement alloc] initWithController:task[@"window"]];
-        [placements addObject:placement];
+    for(NSDictionary *task in tasks) {
+        if([task[@"native"] boolValue]) continue;
+        UIViewController *window=task[@"window"];
+        if(![window isKindOfClass:UIViewController.class] || TaskUsesPiP(window) ||
+           (activePreviewOnly && window!=liveWindow)) continue;
+        LCOrbitTaskPlacement *placement=[[LCOrbitTaskPlacement alloc] initWithController:window];
+        if(placement)[placements addObject:placement];
     }
     LCOrbitTaskOverviewController *controller=[LCOrbitTaskOverviewController new];controller.hostScene=scene;controller.tasks=tasks;controller.apps=[apps copy];controller.launchHandler=handler;controller.placements=placements;controller.sceneBounds=scene.coordinateSpace.bounds;
     controller.gridPresentation=[LCOrbitMultitask taskSwitcherPresentation]==1;

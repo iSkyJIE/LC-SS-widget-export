@@ -17,23 +17,43 @@ static NSUInteger NativeLaunches, NativeActivations, NativeCloses, NativeHomes;
 @interface MultitaskWindowManager : NSObject @end
 @implementation MultitaskWindowManager
 + (BOOL)respondsToSelector:(SEL)selector {
-    if(!NativeSupported &&
-       (selector==NSSelectorFromString(@"openAppWindowWithDisplayName:dataUUID:bundleId:pidCallback:") ||
-        selector==NSSelectorFromString(@"openExistingAppWindowWithDataUUID:"))) return NO;
+    if(!NativeSupported) {
+        for(NSString *name in @[@"orbitSupportsNativeTaskWindows",
+            @"orbitOpenAppWindowWithDisplayName:bundleId:dataUUID:completionHandler:",
+            @"orbitRunningTasks",@"orbitTaskForBundleId:dataUUID:",
+            @"orbitActivateTaskWithBundleId:dataUUID:",@"orbitCloseTaskWithBundleId:dataUUID:",
+            @"orbitShowHome"])
+            if(selector==NSSelectorFromString(name)) return NO;
+    }
     return [super respondsToSelector:selector];
 }
-+ (void)openAppWindowWithDisplayName:(NSString *)name dataUUID:(NSString *)container
-                            bundleId:(NSString *)bundle
-                         pidCallback:(void (^)(NSNumber *,NSError *))completion {
++ (BOOL)orbitSupportsNativeTaskWindows { return NativeSupported; }
++ (void)orbitOpenAppWindowWithDisplayName:(NSString *)name bundleId:(NSString *)bundle
+                                 dataUUID:(NSString *)container
+                        completionHandler:(void (^)(NSNumber *,NSError *))completion {
     NativeLaunches++;
-    NativeTask=[@{@"bundle":bundle,@"container":container,@"folder":[@"/fixture/" stringByAppendingString:bundle],
-        @"title":name,@"running":@YES,@"active":@NO} mutableCopy];
+    NSString *folder=[bundle hasPrefix:@"test."]?[bundle substringFromIndex:5]:bundle;
+    NativeTask=[@{@"bundle":bundle,@"container":container,@"folder":[@"/fixture/" stringByAppendingString:folder],
+        @"title":name,@"token":[@"native-token-" stringByAppendingString:container],
+        @"running":@YES,@"active":@NO,@"sceneIdentifier":[@"scene-" stringByAppendingString:container]} mutableCopy];
     completion(@789,nil);
 }
-+ (BOOL)openExistingAppWindowWithDataUUID:(NSString *)container {
-    if(![NativeTask[@"container"] isEqual:container]) return NO;
-    NativeActivations++;return YES;
++ (NSArray *)orbitRunningTasks { return [NativeTask[@"running"] boolValue]?@[NativeTask]:@[]; }
++ (NSDictionary *)orbitTaskForBundleId:(NSString *)bundle dataUUID:(NSString *)container {
+    return [NativeTask[@"bundle"] isEqual:bundle] && [NativeTask[@"container"] isEqual:container] &&
+        [NativeTask[@"running"] boolValue]?[NativeTask copy]:nil;
 }
++ (BOOL)orbitActivateTaskWithBundleId:(NSString *)bundle dataUUID:(NSString *)container {
+    if(![NativeTask[@"bundle"] isEqual:bundle]||![NativeTask[@"container"] isEqual:container]||
+       ![NativeTask[@"running"] boolValue]) return NO;
+    NativeActivations++;NativeTask[@"active"]=@YES;return YES;
+}
++ (BOOL)orbitCloseTaskWithBundleId:(NSString *)bundle dataUUID:(NSString *)container {
+    if(![NativeTask[@"bundle"] isEqual:bundle]||![NativeTask[@"container"] isEqual:container]||
+       ![NativeTask[@"running"] boolValue]) return NO;
+    NativeCloses++;NativeTask[@"running"]=@NO;return YES;
+}
++ (BOOL)orbitShowHome { NativeHomes++;NativeTask[@"active"]=@NO;return YES; }
 @end
 @interface MultitaskManager : NSObject @end
 @implementation MultitaskManager
@@ -78,7 +98,8 @@ static void (^Pending)(NSNumber *,NSError *);
 @implementation LCSharedUtils
 + (NSString *)getContainerUsingLCSchemeWithFolderName:(NSString *)folder { return ContainerOwner; }
 + (id)findBundleWithBundleId:(NSString *)bundle isSharedAppOut:(bool *)shared {
-    ResolvedBundle *resolved=[ResolvedBundle new];resolved.bundlePath=[@"/fixture/" stringByAppendingString:bundle];return resolved;
+    NSString *folder=[bundle hasPrefix:@"test."]?[bundle substringFromIndex:5]:bundle;
+    ResolvedBundle *resolved=[ResolvedBundle new];resolved.bundlePath=[@"/fixture/" stringByAppendingString:folder];return resolved;
 }
 @end
 @interface LCOrbitGuestService : NSObject @end
@@ -145,7 +166,8 @@ static void Expect(BOOL ok, NSString *message) {
 }
 static NSDictionary *Guest(NSString *name,NSString *uuid) {
     return @{ @"path":name,@"uuid":uuid,@"identity":[@"private/" stringByAppendingString:name],
-        @"folder":[@"/fixture/" stringByAppendingString:name],@"title":name,@"launchable":@YES };
+        @"folder":[@"/fixture/" stringByAppendingString:name],@"bundle":[@"test." stringByAppendingString:name],
+        @"title":name,@"launchable":@YES };
 }
 int main(void) {
     @autoreleasepool {
@@ -429,11 +451,13 @@ int main(void) {
             Expect(![bridge closeGuest:namesake error:&error] && NativeCloses==0,@"native close rejects different-scope namesake");
             NSDictionary *nativeCard=[bridge runningTasks].firstObject;
             Expect([nativeCard[@"native"] boolValue] && !nativeCard[@"window"] &&
-                [nativeCard[@"token"] isEqual:@"lc-native:a"],@"native descriptor uses stable LC container identity without a virtual-view placeholder");
-            Expect(![bridge closeTask:nativeCard error:&error] && NativeCloses==0,
-                @"native close is rejected because LC exposes no public per-window close API");
-            Expect(![bridge closeTask:nativeCard error:&error] && NativeCloses==0,
-                @"unsupported native close never targets another task");
+                [nativeCard[@"token"] isEqual:@"native-token-a"] &&
+                [nativeCard[@"bundle"] isEqual:a[@"bundle"]] && ![nativeCard[@"active"] boolValue],
+                @"native descriptor carries LC scene token, bundle identity and focus state without a fake view");
+            Expect([bridge closeTask:nativeCard error:&error] && NativeCloses==1 && ![NativeTask[@"running"] boolValue],
+                @"native overview closes the exact LC scene through its public task API");
+            Expect(![bridge closeTask:nativeCard error:&error] && NativeCloses==1,
+                @"stale native card cannot close a restarted or different task");
             [bridge setUseSystemMenu:NO error:&error];
             Expect(![bridge usesAdaptiveSwitcher] && ![bridge usesSystemMenu],@"selecting legacy bead mode exits adaptive routing");
             NativeSupported=NO;[Defaults setInteger:0 forKey:@"LCMultitaskMode"];
