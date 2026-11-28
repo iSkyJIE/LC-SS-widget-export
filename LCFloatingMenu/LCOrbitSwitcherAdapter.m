@@ -108,24 +108,57 @@ static BOOL FMModelFlag(id object, NSString *key) {
             [freshMatches addObject:candidate];
         }
     }
-    if (freshMatches.count != 1 || !FMAdapterFlag(freshMatches.firstObject[@"launchable"]))
+    if (freshMatches.count != 1 || !FMAdapterFlag(freshMatches.firstObject[@"launchable"])) {
+        NSLog(@"[LCFloatingMenu][LCSwitcher] launch target rejected during inventory revalidation identity=%@ matches=%lu",
+            identity, (unsigned long)freshMatches.count);
         return nil;
+    }
     target = freshMatches.firstObject;
 
+    Class switcherClass = FMLCSwitcherClass();
     Class modelClass = FMLCSwitcherAppInfoClass();
-    SEL initializer = NSSelectorFromString(@"initWithName:folderName:bundleId:version:dataUUID:appPath:icon:isJITEnabled:");
-    if (!modelClass || ![modelClass instancesRespondToSelector:initializer]) return nil;
-
+    SEL scanSelector = NSSelectorFromString(@"scanInstalledApps");
     NSString *folder = FMAdapterString(target[@"path"]);
     NSString *targetUUID = FMAdapterString(target[@"uuid"]);
     NSString *path = FMAdapterString(target[@"folder"]);
-    if (!folder.length || !targetUUID.length || !path.length) return nil;
-
-    // Build the exact public LCSwitcher model from the already revalidated
-    // FloatingMenu inventory record. This also supports shared-container apps,
-    // which the upstream scanInstalledApps currently does not enumerate.
-    NSString *name = FMAdapterString(target[@"title"]);
     NSString *bundle = FMAdapterString(target[@"bundle"]);
+    if (!folder.length || !targetUUID.length || !path.length || !bundle.length) return nil;
+
+    // Prefer the actual model instance returned by LCSwitcher's own scanner.
+    // This keeps the public launch API on its native model object whenever the
+    // upstream scanner sees the same private installation.
+    if (switcherClass && modelClass && [switcherClass respondsToSelector:scanSelector]) {
+        NSArray *scanned = ((id (*)(id, SEL))objc_msgSend)(switcherClass, scanSelector);
+        NSMutableArray *nativeMatches = [NSMutableArray array];
+        if ([scanned isKindOfClass:NSArray.class]) for (id item in scanned) {
+            if (![item isKindOfClass:modelClass]) continue;
+            if ([FMModelString(item, @"folderName") isEqualToString:folder] &&
+                [FMModelString(item, @"dataUUID") isEqualToString:targetUUID] &&
+                [FMModelString(item, @"bundleId") isEqualToString:bundle] &&
+                [FMAdapterCanonicalPath(FMModelString(item, @"appPath")) isEqualToString:folderPath]) {
+                [nativeMatches addObject:item];
+            }
+        }
+        if (nativeMatches.count == 1) return nativeMatches.firstObject;
+        if (nativeMatches.count > 1) {
+            NSLog(@"[LCFloatingMenu][LCSwitcher] ambiguous upstream models identity=%@ matches=%lu",
+                identity, (unsigned long)nativeMatches.count);
+            return nil;
+        }
+        NSLog(@"[LCFloatingMenu][LCSwitcher] upstream scan has no exact match; constructing public model identity=%@ folder=%@ bundle=%@ uuid=%@",
+            identity, folder, bundle, targetUUID);
+    }
+
+    SEL initializer = NSSelectorFromString(@"initWithName:folderName:bundleId:version:dataUUID:appPath:icon:isJITEnabled:");
+    if (!modelClass || ![modelClass instancesRespondToSelector:initializer]) {
+        NSLog(@"[LCFloatingMenu][LCSwitcher] public app model initializer unavailable");
+        return nil;
+    }
+
+    // Shared installations are routed through LCOrbitGuestService by the caller.
+    // For private installations, construct the documented upstream model from
+    // the freshly revalidated inventory record.
+    NSString *name = FMAdapterString(target[@"title"]);
     NSString *version = @"";
     NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:
         [path stringByAppendingPathComponent:@"Info.plist"]];

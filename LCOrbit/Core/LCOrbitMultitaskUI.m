@@ -114,15 +114,17 @@ static NSString *OrbitMethodMismatch(Class cls,NSString *className,NSString *nam
     Method method=class_getInstanceMethod(cls,NSSelectorFromString(name));
     if(!method) return [NSString stringWithFormat:@"%@.%@: selector missing",NSStringFromClass(cls),name];
     char *actualReturn=method_copyReturnType(method);
+    NSString *actualReturnType=actualReturn?[NSString stringWithUTF8String:actualReturn]:@"<missing>";
+    free(actualReturn);
     NSMutableArray *actualArguments=[NSMutableArray array];
     for(unsigned int i=2;i<method_getNumberOfArguments(method);i++) {
         char *type=method_copyArgumentType(method,i);
         [actualArguments addObject:type?[NSString stringWithUTF8String:type]:@"?"];
         free(type);
     }
-    BOOL returnMatches=actualReturn && strcmp(actualReturn,result)==0;
-    free(actualReturn);
-    BOOL countMatches=method_getNumberOfArguments(method)==arguments.count+2;
+    BOOL returnMatches=[actualReturnType isEqualToString:[NSString stringWithUTF8String:result]];
+    unsigned int actualArgumentCount=method_getNumberOfArguments(method)-2;
+    BOOL countMatches=actualArgumentCount==arguments.count;
     BOOL argsMatch=countMatches;
     if(argsMatch) for(NSUInteger i=0;i<arguments.count;i++) {
         char *type=method_copyArgumentType(method,(unsigned int)i+2);
@@ -131,9 +133,9 @@ static NSString *OrbitMethodMismatch(Class cls,NSString *className,NSString *nam
         if(!matches) { argsMatch=NO; break; }
     }
     if(returnMatches && argsMatch) return nil;
-    return [NSString stringWithFormat:@"%@.%@ ABI mismatch expected=%@ %@ actualReturn=%@ actualArgs=%@",
+    return [NSString stringWithFormat:@"%@.%@ ABI mismatch expectedReturn=%@ expectedArgs=%@ actualReturn=%@ actualArgs=%@",
         NSStringFromClass(cls),name,[NSString stringWithUTF8String:result],
-        arguments,returnMatches?@"<match>":(actualReturn?@"<different>":@"<missing>"),actualArguments];
+        arguments,actualReturnType,actualArguments];
 }
 static BOOL Fullscreen(void) { return [LCOrbitMultitask isManagingWindows]; }
 static UIViewController *SceneController(UIViewController *window) { return [(id)window appSceneVC]; }
