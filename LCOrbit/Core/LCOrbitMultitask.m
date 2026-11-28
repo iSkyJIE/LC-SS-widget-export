@@ -35,7 +35,21 @@ static id Call(id object,NSString *name) {
     SEL selector=NSSelectorFromString(name);
     return [object respondsToSelector:selector]?((id(*)(id,SEL))objc_msgSend)(object,selector):nil;
 }
-static NSUserDefaults *SharedDefaults(void) { return Call(NSUserDefaults.class,@"lcSharedDefaults"); }
+static NSUserDefaults *SharedDefaults(void) {
+    // Match LiveContainer's LCUtils.appGroupUserDefault behavior: use the
+    // app-group suite when available, otherwise fall back to standard defaults.
+    // lcSharedDefaults may return nil when the suite cannot be resolved even
+    // though the host's multitask UI classes are present.
+    id defaults=Call(NSUserDefaults.class,@"lcSharedDefaults");
+    if([defaults isKindOfClass:NSUserDefaults.class]) return defaults;
+    Class sharedUtils=NSClassFromString(@"LCSharedUtils");
+    id groupID=Call(sharedUtils,@"appGroupID");
+    if([groupID isKindOfClass:NSString.class] && [groupID length]) {
+        NSUserDefaults *suite=[[NSUserDefaults alloc] initWithSuiteName:groupID];
+        if(suite) return suite;
+    }
+    return NSUserDefaults.standardUserDefaults;
+}
 static BOOL Fail(NSError **error,NSString *message) {
     if(error) *error=[NSError errorWithDomain:@"LCOrbitMultitask" code:1
         userInfo:@{NSLocalizedDescriptionKey:message}];

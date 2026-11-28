@@ -217,8 +217,33 @@ static NSDictionary *ReadValues(void) {
 + (id)objectForKey:(NSString *)key module:(NSString *)identifier { return [[self preferences] objectForKey:[self key:key forModule:identifier]]; }
 + (void)setObject:(id)object forKey:(NSString *)key module:(NSString *)identifier { [[self preferences] setObject:object forKey:[self key:key forModule:identifier]]; }
 + (NSString *)rootPath {
-    const char *raw=getenv("LC_HOME_PATH");if(!raw || !raw[0]) return nil;
-    return [[NSString stringWithUTF8String:raw] stringByAppendingPathComponent:@"Documents/LCOrbit"];
+    // LCSwitcher exposes the canonical host Documents directory. LC_HOME_PATH
+    // is normally set for guest/extension processes, not guaranteed in the host.
+    Class adapter=NSClassFromString(@"LCOrbitSwitcherAdapter");
+    SEL documentsSelector=NSSelectorFromString(@"realHostDocumentsDirectory");
+    NSString *documents=nil;
+    if([adapter respondsToSelector:documentsSelector]) {
+        id value=((id(*)(id,SEL))objc_msgSend)(adapter,documentsSelector);
+        if([value isKindOfClass:NSString.class]) documents=value;
+    }
+    if(!documents.length) {
+        const char *realDocs=getenv("GNOIX_REAL_DOCUMENTS");
+        if(realDocs && realDocs[0]) documents=[NSString stringWithUTF8String:realDocs];
+    }
+    if(!documents.length) {
+        const char *home=getenv("HOME");
+        if(home && home[0]) {
+            NSString *candidate=[[NSString stringWithUTF8String:home] stringByAppendingPathComponent:@"Documents"];
+            BOOL isDirectory=NO;
+            if([NSFileManager.defaultManager fileExistsAtPath:candidate isDirectory:&isDirectory] && isDirectory)
+                documents=candidate;
+        }
+    }
+    BOOL isDirectory=NO;
+    if(!documents.length ||
+       ![NSFileManager.defaultManager fileExistsAtPath:documents isDirectory:&isDirectory] ||
+       !isDirectory) return nil;
+    return [documents stringByAppendingPathComponent:@"LCOrbit"];
 }
 + (LCOrbitPreferences *)preferences {
     static LCOrbitPreferences *preferences;static dispatch_once_t once;
