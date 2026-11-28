@@ -41,7 +41,25 @@ static id GnoixBridge(void) {
     if(!bridge) bridge=NSClassFromString(@"Gnoix.GnoixMultitaskBridge");
     return Call(bridge,@"shared");
 }
+static Class LiveContainerWindowClass(NSString *name) {
+    if(!name.length) return Nil;
+    NSArray<NSString *> *names=@[name,[@"LiveContainer." stringByAppendingString:name],
+        [@"LiveContainerSwiftUI." stringByAppendingString:name]];
+    for(NSString *candidate in names) {
+        Class cls=NSClassFromString(candidate);
+        if(cls) return cls;
+    }
+    return Nil;
+}
+static BOOL HasLiveContainerWindowBackend(void) {
+    // Some combined/plugin hosts expose the Gnoix compatibility bridge too.
+    // Prefer LC's real decorated-window backend whenever its two core classes
+    // are present; bridge presence alone must never reclassify LiveContainer.
+    return LiveContainerWindowClass(@"DecoratedAppSceneViewController")!=Nil &&
+        LiveContainerWindowClass(@"MultitaskDockManager")!=Nil;
+}
 static BOOL UsesGnoixBackend(void) {
+    if(HasLiveContainerWindowBackend()) return NO;
     id bridge=GnoixBridge();
     return bridge && [bridge respondsToSelector:NSSelectorFromString(@"launchOrToggleAppWithFolderName:dataUUID:")] &&
         [bridge respondsToSelector:NSSelectorFromString(@"minimizeAllSessions")];

@@ -108,6 +108,17 @@ static Class HostClass(NSString *name) {
     }
     return Nil;
 }
+static BOOL HasLiveContainerWindowBackend(void) {
+    // Keep the LC and independent Gnoix hosts distinct even if a shared
+    // compatibility framework exports GnoixMultitaskBridge in both.
+    NSArray<NSString *> *prefixes=@[@"",@"LiveContainer.",@"LiveContainerSwiftUI."];
+    BOOL hasWindow=NO,hasDock=NO;
+    for(NSString *prefix in prefixes) {
+        hasWindow|=NSClassFromString([prefix stringByAppendingString:@"DecoratedAppSceneViewController"])!=Nil;
+        hasDock|=NSClassFromString([prefix stringByAppendingString:@"MultitaskDockManager"])!=Nil;
+    }
+    return hasWindow&&hasDock;
+}
 static NSString *OrbitMethodMismatch(Class cls,NSString *className,NSString *name,
                                      const char *result,NSArray<NSString *> *arguments) {
     if(!cls) return [NSString stringWithFormat:@"%@: class missing",className];
@@ -1064,7 +1075,7 @@ static void PiPStarting(id manager,SEL selector,id controller) {
     if(!gnoixClass) gnoixClass=NSClassFromString(@"Gnoix.GnoixMultitaskBridge");
     id gnoix=[gnoixClass respondsToSelector:NSSelectorFromString(@"shared")]?
         ((id(*)(id,SEL))objc_msgSend)(gnoixClass,NSSelectorFromString(@"shared")):nil;
-    if(gnoix) {
+    if(gnoix && !HasLiveContainerWindowBackend()) {
         SEL launch=NSSelectorFromString(@"launchOrToggleAppWithFolderName:dataUUID:");
         SEL home=NSSelectorFromString(@"minimizeAllSessions");
         if(![gnoix respondsToSelector:launch] || ![gnoix respondsToSelector:home]) {
