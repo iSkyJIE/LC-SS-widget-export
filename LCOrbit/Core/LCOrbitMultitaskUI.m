@@ -1138,8 +1138,10 @@ static void PiPStarting(id manager,SEL selector,id controller) {
         };
         [LCOrbitLog appendEvent:@"multitask-interface-incompatible" details:details kind:@"runtime"];
         NSLog(@"[LCFloatingMenu][Multitask] incompatible LC interface: %@",details);
+        NSString *diagnostic=[mismatches componentsJoinedByString:@"\n"];
+        NSString *message=[NSString stringWithFormat:@"当前 LC 的多任务窗口接口不兼容，未启用全屏接管。\n%@",diagnostic];
         if(error) *error=[NSError errorWithDomain:@"LCOrbitMultitask" code:1 userInfo:
-            @{NSLocalizedDescriptionKey:@"当前 LC 的多任务窗口接口不兼容，未启用全屏接管。"}];
+            @{NSLocalizedDescriptionKey:message,@"mismatches":mismatches}];
         return NO;
     }
     class_addMethod(WindowClass,NSSelectorFromString(@"orbit_setVisible:"),(IMP)SetVisible,"v@:B");
