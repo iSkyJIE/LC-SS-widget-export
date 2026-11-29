@@ -139,10 +139,11 @@ static NSMutableArray *CurrentEvents(NSString *path) {
     NSString *root=[LCOrbitStorage rootPath];
     return root.length?[[root stringByAppendingPathComponent:@"logs"] stringByAppendingPathComponent:[kind stringByAppendingString:@".json"]]:nil;
 }
-+ (void)appendEvent:(NSString *)event details:(id)details kind:(NSString *)kind {
++ (BOOL)appendEvent:(NSString *)event details:(id)details kind:(NSString *)kind {
     @try { @synchronized(self) {
-        NSString *path=[self pathForKind:kind];if(!path) return;
-        int descriptor=Lock(path);if(descriptor<0) return;
+        NSString *path=[self pathForKind:kind];if(!path) return NO;
+        int descriptor=Lock(path);if(descriptor<0) return NO;
+        BOOL written=NO;
         @try {
             ImportLegacy(path,kind);
             NSMutableArray *events=CurrentEvents(path);
@@ -151,12 +152,13 @@ static NSMutableArray *CurrentEvents(NSString *path) {
             if(bytes.length>LogLimit) {
                 NSArray *previous=[events subarrayWithRange:NSMakeRange(0,events.count-1)];
                 NSData *old=Encode(previous);
-                if(old.length<=LogLimit && ![old writeToFile:OldPath(path) atomically:YES]) return;
+                if(old.length<=LogLimit && ![old writeToFile:OldPath(path) atomically:YES]) return NO;
                 bytes=Encode(@[events.lastObject]);
             }
-            if(bytes.length<=LogLimit) [bytes writeToFile:path atomically:YES];
+            if(bytes.length<=LogLimit) written=[bytes writeToFile:path atomically:YES];
         } @finally { Unlock(descriptor); }
-    } } @catch(NSException *exception) { /* Logging must never break the guest. */ }
+        return written;
+    } } @catch(NSException *exception) { /* Logging must never break the guest. */ return NO; }
 }
 + (NSData *)dataForKind:(NSString *)kind {
     @try { @synchronized(self) {
