@@ -19,6 +19,12 @@ assert "CGFloat scale=MIN(previewSize.width/source.width,previewSize.height/sour
     "Live scene must preserve aspect ratio using stable preview bounds"
 assert "placement.view.transform=CGAffineTransformMakeScale(scale,scale);" in live_placement, \
     "Live scene scale must remain independent from the overview card transform"
+assert 'entry[@"presentationTransform"]' in source and 'entry[@"transform"]' in source, \
+    "Remote CALayerHost geometry must expose model and presentation transforms"
+assert '@"relation":@"ancestor"' in source and '@"pinchEnabled"' in source, \
+    "Live preview diagnostics must include ancestor scroll and pinch state"
+assert '@"touchShieldInteractionEnabled"' in source, \
+    "Live preview diagnostics must confirm the overview touch shield is active"
 assert "card.transform" not in live_placement, \
     "Overview card transforms must not be applied to the live guest content"
 assert "placement.view.center=CGPointMake(CGRectGetMidX(frame),CGRectGetMidY(frame));" in live_placement, \
