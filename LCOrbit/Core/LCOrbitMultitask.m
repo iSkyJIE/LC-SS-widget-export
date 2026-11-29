@@ -166,9 +166,11 @@ static NSArray *GnoixPreviewRuntimeInventory(void) {
     count=objc_getClassList(classes,count);
     NSMutableArray *inventory=[NSMutableArray array];
     NSArray *classTerms=@[@"gnoix",@"session",@"window",@"scene",@"snapshot",@"preview",
-        @"surface",@"display",@"render",@"capture",@"task",@"process"];
+        @"surface",@"display",@"render",@"capture",@"task",@"process",@"appscene",
+        @"decorated",@"hosting",@"presenter",@"liveprocess",@"remoteview",@"hostview"];
     NSArray *memberTerms=@[@"preview",@"snapshot",@"image",@"surface",@"layer",@"window",
-        @"scene",@"session",@"display",@"frame",@"buffer",@"texture",@"render",@"capture",@"view"];
+        @"scene",@"session",@"display",@"frame",@"buffer",@"texture",@"render",@"capture",@"view",
+        @"presenter",@"hosting",@"content",@"datauuid",@"bundleid",@"processidentity",@"identifier"];
     for(int index=0;index<count&&inventory.count<48;index++) {
         Class cls=classes[index];
         NSString *className=NSStringFromClass(cls);
@@ -332,6 +334,66 @@ static void GnoixAppendViewInventory(UIView *view,NSString *path,NSMutableArray 
         GnoixAppendViewInventory(child,[NSString stringWithFormat:@"%@/V%lu",path?:@"",(unsigned long)index++],items,budget,depth+1);
     }
 }
+
+static id GnoixSafeProperty(id object,NSString *key) {
+    if(!object||!key.length)return nil;
+    @try { return [object valueForKey:key]; }
+    @catch(__unused NSException *exception) { return nil; }
+}
+static void GnoixAppendControllerInventory(UIViewController *controller,NSString *path,
+                                           NSMutableArray *items,NSUInteger *budget,NSUInteger depth) {
+    if(!controller||!*budget||depth>12)return;
+    (*budget)--;
+    NSMutableDictionary *entry=[@{
+        @"path":path?:@"",
+        @"class":NSStringFromClass([controller class])?:@"",
+        @"viewLoaded":@(controller.isViewLoaded),
+        @"children":@(controller.childViewControllers.count),
+        @"presented":@(controller.presentedViewController!=nil)
+    } mutableCopy];
+    for(NSString *key in @[@"dataUUID",@"bundleId",@"bundleID",@"sceneID",@"identifier",
+                            @"processIdentifier",@"pid",@"bundleIdentifier"]) {
+        id value=GnoixSafeProperty(controller,key);
+        if([value isKindOfClass:NSString.class]||[value isKindOfClass:NSNumber.class])
+            entry[key]=value;
+    }
+    for(NSString *key in @[@"presenter",@"hostingController",@"appSceneVC"]) {
+        id value=GnoixSafeProperty(controller,key);
+        if(value&&value!=controller)entry[[key stringByAppendingString:@"Class"]]=NSStringFromClass([value class])?:@"";
+        if([key isEqual:@"presenter"]&&value) {
+            id identifier=GnoixSafeProperty(value,@"identifier");
+            if([identifier isKindOfClass:NSString.class])entry[@"presenterIdentifier"]=identifier;
+            id scene=GnoixSafeProperty(value,@"scene");
+            if(scene)entry[@"presenterSceneClass"]=NSStringFromClass([scene class])?:@"";
+        }
+    }
+    if(controller.isViewLoaded) {
+        UIView *view=controller.view;
+        entry[@"viewClass"]=NSStringFromClass([view class])?:@"";
+        entry[@"viewFrame"]=NSStringFromCGRect(view.frame);
+        entry[@"viewBounds"]=NSStringFromCGRect(view.bounds);
+        entry[@"viewLayerClass"]=NSStringFromClass([view.layer class])?:@"";
+        id content=GnoixSafeProperty(controller,@"contentView");
+        if([content isKindOfClass:UIView.class]) {
+            UIView *contentView=(UIView *)content;
+            entry[@"contentViewClass"]=NSStringFromClass([contentView class])?:@"";
+            entry[@"contentViewFrame"]=NSStringFromCGRect(contentView.frame);
+            entry[@"contentViewLayerClass"]=NSStringFromClass([contentView.layer class])?:@"";
+            NSMutableArray *contentLayers=[NSMutableArray array];NSUInteger layerBudget=100;
+            GnoixAppendLayerInventory(contentView.layer,@"content",&contentLayers,&layerBudget,0);
+            if(contentLayers.count)entry[@"contentLayerTree"]=contentLayers;
+        }
+    }
+    [items addObject:entry];
+    NSUInteger index=0;
+    for(UIViewController *child in controller.childViewControllers) {
+        if(!*budget)break;
+        GnoixAppendControllerInventory(child,[NSString stringWithFormat:@"%@/C%lu",path?:@"",(unsigned long)index++],items,budget,depth+1);
+    }
+    UIViewController *presented=controller.presentedViewController;
+    if(presented&&*budget)GnoixAppendControllerInventory(presented,[NSString stringWithFormat:@"%@/P",path?:@""],items,budget,depth+1);
+}
+
 static NSArray *GnoixSceneRenderInventory(NSString *targetUUID) {
     NSMutableArray *inventory=[NSMutableArray array];
     NSUInteger sceneIndex=0;
@@ -378,6 +440,9 @@ static NSArray *GnoixSceneRenderInventory(NSString *targetUUID) {
             NSMutableArray *views=[NSMutableArray array];NSUInteger viewBudget=90;
             GnoixAppendViewInventory(window.rootViewController.isViewLoaded?window.rootViewController.view:nil,@"root",&views,&viewBudget,0);
             windowEntry[@"viewTree"]=views;
+            NSMutableArray *controllers=[NSMutableArray array];NSUInteger controllerBudget=60;
+            GnoixAppendControllerInventory(window.rootViewController,@"rootVC",&controllers,&controllerBudget,0);
+            windowEntry[@"controllerTree"]=controllers;
             NSMutableArray *layers=[NSMutableArray array];NSUInteger layerBudget=160;
             GnoixAppendLayerInventory(window.rootViewController.isViewLoaded?window.rootViewController.view.layer:nil,@"root",&layers,&layerBudget,0);
             if(layers.count)windowEntry[@"layerTree"]=layers;
