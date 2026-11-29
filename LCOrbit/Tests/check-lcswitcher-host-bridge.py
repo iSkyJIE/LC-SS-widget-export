@@ -15,10 +15,15 @@ checks = {
     "rejects guest processes before host identity matching":
         host.index('if(((BOOL(*)(id,SEL))objc_msgSend)(switcher,guestSelector)) return NO;')
         < host.index('return hostID.length && processID.length && [hostID isEqualToString:processID];'),
-    "rejects appex processes":
-        'if([bundlePath hasSuffix:@".appex"]) return NO;' in host,
-    "makes LCSwitcher host detection part of our existing host UI decision":
-        'return LCOrbitIsLCSwitcherHostProcess();' in host,
+    "uses lcMainBundle to identify the real host behind LiveProcess.appex":
+        'lcMainBundle=[self callHostSelector:@"lcMainBundle"]' in host,
+    "does not treat the upstream guest-state false result as sufficient host proof":
+        'if(((BOOL(*)(id,SEL))objc_msgSend)(switcher,guestSelector)) return NO;' in host
+        and 'if(lcMainID.length && [hostID isEqualToString:lcMainID]) return YES;' in host,
+    "makes verified LCSwitcher host detection part of the existing host UI decision":
+        'if(LCOrbitIsLCSwitcherHostProcess()) return YES;' in host,
+    "allows verified LCSwitcher host to pass the LiveProcess constructor gate":
+        'if(liveProcess && ![LCOrbitHost isLCSwitcherHostProcess]) return;' in core,
     "keeps our existing constructor bootstrap":
         '__attribute__((constructor)) static void LCOrbitEntry(void)' in core,
     "does not install upstream bead/sidebar UI":
