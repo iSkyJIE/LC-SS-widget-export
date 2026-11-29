@@ -7,6 +7,7 @@
 #import <objc/runtime.h>
 #import <stdlib.h>
 #import <string.h>
+#import <TargetConditionals.h>
 
 NSString *const LCOrbitMultitaskLaunchFailedNotification=@"LCOrbitMultitaskLaunchFailed";
 NSString *const LCOrbitMultitaskMenuRequestedNotification=@"LCOrbitMultitaskMenuRequested";
@@ -297,6 +298,7 @@ static id GnoixTryImageGetters(id object,NSArray<NSString *> *members,NSUInteger
     return nil;
 }
 
+#if TARGET_OS_IOS
 static void GnoixAppendLayerInventory(CALayer *layer,NSString *path,NSMutableArray *items,NSUInteger *budget,NSUInteger depth) {
     if(!layer||!*budget||depth>10)return;
     (*budget)--;
@@ -386,6 +388,10 @@ static NSArray *GnoixSceneRenderInventory(NSString *targetUUID) {
     }
     return inventory;
 }
+
+#else
+static NSArray *GnoixSceneRenderInventory(NSString *targetUUID) { return @[]; }
+#endif
 
 static BOOL GnoixPreviewProbeLogged=NO;
 static id GnoixPreviewImage(NSString *uuid) {
