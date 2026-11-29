@@ -472,6 +472,7 @@ static BOOL GnoixAppendProbeEvent(NSString *event,NSDictionary *details) {
     return NO;
 }
 static BOOL GnoixPreviewProbeLogged=NO;
+static BOOL GnoixTaskInventoryProbeLogged=NO;
 static id GnoixPreviewImage(NSString *uuid) {
     if(!uuid.length)return nil;
     id bridge=GnoixBridge();
@@ -903,16 +904,18 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
             task[@"token"]=[NSString stringWithFormat:@"gnoix-native:%@:%@",uuid,guest[@"identity"]?:guest[@"path"]?:@""];
             [tasks addObject:task];
         }
-        GnoixAppendProbeEvent(@"gnoix-task-inventory-probe",@{
-            @"probeVersion":@2,
-            @"inventoryCount":@(inventory.count),
-            @"runningUUIDCount":@(running.count),
-            @"matchedGuestCount":@(matchedGuestCount),
-            @"taskCount":@(tasks.count),
-            @"previewResolvedForFirstRunningSession":@(firstRunningPreview!=nil),
-            @"activeUUIDAvailable":@(focused.length>0),
-            @"hostBundleIdentifier":NSBundle.mainBundle.bundleIdentifier?:@""
-        });
+        if(!GnoixTaskInventoryProbeLogged) {
+            GnoixTaskInventoryProbeLogged=GnoixAppendProbeEvent(@"gnoix-task-inventory-probe",@{
+                @"probeVersion":@2,
+                @"inventoryCount":@(inventory.count),
+                @"runningUUIDCount":@(running.count),
+                @"matchedGuestCount":@(matchedGuestCount),
+                @"taskCount":@(tasks.count),
+                @"previewResolvedForFirstRunningSession":@(firstRunningPreview!=nil),
+                @"activeUUIDAvailable":@(focused.length>0),
+                @"hostBundleIdentifier":NSBundle.mainBundle.bundleIdentifier?:@""
+            });
+        }
         return tasks;
     }
     for(LCOrbitTaskWindow *entry in [TaskWindows copy]) {
