@@ -714,7 +714,6 @@ static UIWindow *OverviewWindow;
         // the hosted CALayerHost visibly breathe when the card is transformed.
         CGFloat scale=MIN(frame.size.width/source.width,frame.size.height/source.height);
         if(!isfinite(scale)||scale<=0)continue;
-        CGSize fitted=CGSizeMake(source.width*scale,source.height*scale);
         placement.view.transform=CGAffineTransformMakeScale(scale,scale);
         placement.view.center=CGPointMake(CGRectGetMidX(frame),CGRectGetMidY(frame));
         CGFloat radius=card.preview.layer.cornerRadius/MAX(.01,scale)*fabs(card.transform.a);
