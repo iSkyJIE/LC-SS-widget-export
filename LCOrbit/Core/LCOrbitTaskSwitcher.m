@@ -863,7 +863,7 @@ static UIWindow *OverviewWindow;
             return;
         }
     }
-    BOOL needsCover=handler&&[app[@"launchable"] boolValue]&&![app[@"builtin"] boolValue]&&![app[@"classicOnly"] boolValue];
+    BOOL needsCover=handler&&[app[@"launchable"] boolValue]&&![app[@"builtin"] boolValue]&&![app[@"classicOnly"] boolValue]&&![LCOrbitMultitask usesNativeTaskBackend];
     if(UIAccessibilityIsReduceMotionEnabled()&&!needsCover){complete();return;}
     UIView *surface=[[UIView alloc] initWithFrame:sourceFrame];
     surface.accessibilityIdentifier=@"orbit.dock.launch";
