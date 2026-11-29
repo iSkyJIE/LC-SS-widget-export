@@ -150,15 +150,69 @@ static id GnoixImageValue(id value) {
         return [imageClass respondsToSelector:imageWithData]?
             ((id(*)(id,SEL,id))objc_msgSend)(imageClass,imageWithData,value):nil;
     }
-    if([value isKindOfClass:NSDictionary.class]) {
-        for(NSString *key in @[@"image",@"data",@"contents",@"snapshotImage"]) {
-            id image=GnoixImageValue(value[key]);if(image)return image;
+    if([value isKindOfClass:NSDictionary.class]||[value isKindOfClass:NSArray.class]) {
+        NSArray *keys=@[@"image",@"data",@"contents",@"snapshotImage",@"previewImage",@"snapshot",@"preview",@"layer",@"window",@"view"];
+        for(id key in keys) {
+            id child=[value isKindOfClass:NSDictionary.class]?value[key]:nil;
+            id image=GnoixImageValue(child);if(image)return image;
         }
+        if([value isKindOfClass:NSArray.class])
+            for(id child in value){id image=GnoixImageValue(child);if(image)return image;}
     }
     Class layerClass=NSClassFromString(@"CALayer");
     if(layerClass&&[value isKindOfClass:layerClass]) {
         id contents=((id(*)(id,SEL))objc_msgSend)(value,NSSelectorFromString(@"contents"));
         if(imageClass&&[contents isKindOfClass:imageClass])return contents;
+        CGRect bounds=((CGRect(*)(id,SEL))objc_msgSend)(value,NSSelectorFromString(@"bounds"));
+        if(bounds.size.width>1&&bounds.size.height>1&&bounds.size.width<4096&&bounds.size.height<4096) {
+            UIGraphicsBeginImageContextWithOptions(bounds.size,NO,0);
+            CGContextRef context=UIGraphicsGetCurrentContext();
+            if(context) {
+                CGContextTranslateCTM(context,-bounds.origin.x,-bounds.origin.y);
+                SEL render=NSSelectorFromString(@"renderInContext:");
+                if([value respondsToSelector:render])
+                    ((void(*)(id,SEL,CGContextRef))objc_msgSend)(value,render,context);
+                id rendered=UIGraphicsGetImageFromCurrentImageContext();
+                UIGraphicsEndImageContext();
+                if(rendered)return rendered;
+            } else UIGraphicsEndImageContext();
+        }
+    }
+    Class viewClass=NSClassFromString(@"UIView");
+    if(viewClass&&[value isKindOfClass:viewClass]) {
+        id layer=((id(*)(id,SEL))objc_msgSend)(value,NSSelectorFromString(@"layer"));
+        id image=GnoixImageValue(layer);if(image)return image;
+    }
+    return nil;
+}
+static BOOL GnoixSelectorHasObjectReturn(Method method) {
+    if(!method)return NO;
+    char type[8]={0};method_getReturnType(method,type,sizeof(type));
+    return type[0]=='@';
+}
+static id GnoixTryImageGetters(id object,NSArray<NSString *> *members) {
+    if(!object)return nil;
+    NSUInteger attempted=0;
+    for(NSString *name in members) {
+        NSString *lower=name.lowercaseString;
+        if(!([lower containsString:@"preview"]||[lower containsString:@"snapshot"]||
+             [lower containsString:@"image"]||[lower containsString:@"thumbnail"]||
+             [lower containsString:@"layer"]||[lower containsString:@"window"]||
+             [lower containsString:@"view"]||[lower containsString:@"surface"]||
+             [lower containsString:@"content"]))continue;
+        if([name containsString:@":"])continue;
+        SEL selector=NSSelectorFromString(name);
+        Method method=class_getInstanceMethod([object class],selector);
+        if(!method||method_getNumberOfArguments(method)!=2||!GnoixSelectorHasObjectReturn(method))continue;
+        @try {
+            id value=((id(*)(id,SEL))objc_msgSend)(object,selector);
+            id image=GnoixImageValue(value);if(image)return image;
+            if(value&&value!=object) {
+                NSArray *nested=GnoixRuntimeMemberNames([value class]);
+                image=GnoixTryImageGetters(value,nested);if(image)return image;
+            }
+        } @catch(__unused NSException *exception) {}
+        if(++attempted>=32)break;
     }
     return nil;
 }
@@ -189,11 +243,29 @@ static id GnoixPreviewImage(NSString *uuid) {
         else NSLog(@"[LCFloatingMenu] Gnoix preview probe: %@",probe);
     }
     if(matched) {
-        for(NSString *key in @[@"livePreviewImage",@"previewImage",@"snapshotImage",@"screenshot",@"snapshot",@"thumbnail",@"preview",@"appSnapshot",@"windowSnapshot",@"taskSnapshot",@"image",@"contents"]) {
+        for(NSString *key in @[@"livePreviewImage",@"previewImage",@"snapshotImage",@"screenshot",@"snapshot",@"thumbnail",@"preview",@"appSnapshot",@"windowSnapshot",@"taskSnapshot",@"image",@"contents",@"layer",@"window",@"view",@"surface",@"contentView"]) {
             id image=GnoixImageValue(GnoixReadObject(matched,key));if(image)return image;
         }
-        id layerImage=GnoixImageValue(GnoixReadObject(matched,@"layer"));
-        if(layerImage)return layerImage;
+        id image=GnoixTryImageGetters(matched,GnoixRuntimeMemberNames([matched class]));
+        if(image)return image;
+    }
+    NSArray *bridgeMembers=GnoixRuntimeMemberNames(bridge?[bridge class]:Nil);
+    for(NSString *name in bridgeMembers) {
+        NSString *lower=name.lowercaseString;
+        if(!([lower containsString:@"preview"]||[lower containsString:@"snapshot"]||
+             [lower containsString:@"image"]||[lower containsString:@"thumbnail"]))continue;
+        if([name componentsSeparatedByString:@":"].count!=2)continue;
+        SEL selector=NSSelectorFromString(name);
+        Method method=class_getInstanceMethod([bridge class],selector);
+        if(!method||method_getNumberOfArguments(method)!=3||!GnoixSelectorHasObjectReturn(method))continue;
+        char *argument=method_copyArgumentType(method,2);
+        BOOL objectArgument=argument&&(argument[0]=='@'||argument[0]=='#');
+        free(argument);
+        if(!objectArgument)continue;
+        @try {
+            id value=((id(*)(id,SEL,id))objc_msgSend)(bridge,selector,uuid);
+            id image=GnoixImageValue(value);if(image)return image;
+        } @catch(__unused NSException *exception) {}
     }
     for(NSString *name in direct) {
         SEL selector=NSSelectorFromString(name);
