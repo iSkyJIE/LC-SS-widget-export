@@ -496,6 +496,95 @@ static UIImage *TaskIcon(NSDictionary *task) {
     return nil;
 }
 @class LCOrbitTaskOverviewController;
+
+static NSUInteger TaskLivePreviewProbeCount=0;
+static CFTimeInterval TaskLivePreviewProbeLastAt=0;
+static void TaskAppendLivePreviewProbe(LCOrbitTaskCard *card,NSDictionary *task,UIScrollView *pages,BOOL activeOnly) {
+    if(!card||!card.placement||TaskLivePreviewProbeCount>=48)return;
+    CFTimeInterval now=CACurrentMediaTime();
+    if(now-TaskLivePreviewProbeLastAt<.75)return;
+    TaskLivePreviewProbeLastAt=now;
+    LCOrbitTaskPlacement *placement=card.placement;
+    NSMutableDictionary *details=[@{
+        @"probeVersion":@1,@"phase":@"periodic-live-preview",
+        @"uuid":task[@"uuid"]?:@"",@"active":@([task[@"active"] boolValue]),
+        @"activePreviewOnly":@(activeOnly),@"cardIndex":@(card.index),
+        @"cardFrame":NSStringFromCGRect(card.frame),@"cardBounds":NSStringFromCGRect(card.bounds),
+        @"cardTransform":NSStringFromCGAffineTransform(card.transform),
+        @"previewFrame":NSStringFromCGRect(card.preview.frame),@"previewBounds":NSStringFromCGRect(card.preview.bounds),
+        @"previewTransform":NSStringFromCGAffineTransform(card.preview.transform),
+        @"pagesOffset":NSStringFromCGPoint(pages.contentOffset),@"pagesBounds":NSStringFromCGRect(pages.bounds),
+        @"placementClass":NSStringFromClass(placement.view.class)?:@"",
+        @"placementFrame":NSStringFromCGRect(placement.view.frame),@"placementBounds":NSStringFromCGRect(placement.view.bounds),
+        @"placementCenter":NSStringFromCGPoint(placement.view.center),
+        @"placementTransform":NSStringFromCGAffineTransform(placement.view.transform),
+        @"placementLayerBounds":NSStringFromCGRect(placement.view.layer.bounds),
+        @"placementLayerPosition":NSStringFromCGPoint(placement.view.layer.position),
+        @"placementLayerTransform":NSStringFromCATransform3D(placement.view.layer.transform),
+        @"placementInteractionEnabled":@(placement.view.userInteractionEnabled),
+        @"contentClass":NSStringFromClass(placement.contentView.class)?:@"",
+        @"contentFrame":NSStringFromCGRect(placement.contentView.frame),
+        @"contentBounds":NSStringFromCGRect(placement.contentView.bounds),
+        @"contentTransform":NSStringFromCGAffineTransform(placement.contentView.transform),
+        @"contentInteractionEnabled":@(placement.contentView.userInteractionEnabled),
+        @"parentClass":NSStringFromClass(placement.parent.class)?:@"",
+        @"parentBounds":NSStringFromCGRect(placement.parent.bounds),
+        @"windowClass":NSStringFromClass(placement.view.window.class)?:@"",
+        @"windowFrame":NSStringFromCGRect(placement.view.window.frame),
+        @"windowBounds":NSStringFromCGRect(placement.view.window.bounds),
+        @"windowLevel":@(placement.view.window.windowLevel),
+        @"overviewWindowLevel":@(card.window.windowLevel),
+        @"screenBounds":NSStringFromCGRect(placement.view.window.screen.bounds),
+        @"screenNativeBounds":NSStringFromCGRect(placement.view.window.screen.nativeBounds),
+        @"screenScale":@(placement.view.window.screen.scale)
+    } mutableCopy];
+    UIWindowScene *scene=placement.view.window.windowScene;
+    if(scene) {
+        details[@"sceneBounds"]=NSStringFromCGRect(scene.coordinateSpace.bounds);
+        details[@"sceneOrientation"]=@(scene.interfaceOrientation);
+        details[@"sceneActivationState"]=@(scene.activationState);
+    }
+    CALayer *presentation=(CALayer *)placement.view.layer.presentationLayer;
+    if(presentation) {
+        details[@"presentationBounds"]=NSStringFromCGRect(presentation.bounds);
+        details[@"presentationPosition"]=NSStringFromCGPoint(presentation.position);
+        details[@"presentationTransform"]=NSStringFromCATransform3D(presentation.transform);
+    }
+    NSMutableArray *scrolls=[NSMutableArray array],*gestures=[NSMutableArray array];
+    NSMutableArray<UIView *> *pending=[NSMutableArray arrayWithObject:placement.view];
+    NSUInteger budget=120;
+    while(pending.count&&budget) {
+        UIView *view=pending.lastObject;[pending removeLastObject];budget--;
+        if([view isKindOfClass:UIScrollView.class]) {
+            UIScrollView *scroll=(UIScrollView *)view;
+            [scrolls addObject:@{
+                @"class":NSStringFromClass(view.class)?:@"",@"frame":NSStringFromCGRect(view.frame),
+                @"bounds":NSStringFromCGRect(view.bounds),@"contentSize":NSStringFromCGSize(scroll.contentSize),
+                @"contentOffset":NSStringFromCGPoint(scroll.contentOffset),@"zoomScale":@(scroll.zoomScale),
+                @"minimumZoomScale":@(scroll.minimumZoomScale),@"maximumZoomScale":@(scroll.maximumZoomScale),
+                @"scrollEnabled":@(scroll.scrollEnabled),@"panEnabled":@(scroll.panGestureRecognizer.enabled),
+                @"pinchEnabled":@(scroll.pinchGestureRecognizer.enabled)
+            }];
+        }
+        for(UIGestureRecognizer *gesture in view.gestureRecognizers) {
+            [gestures addObject:@{@"relation":@"subtree",@"viewClass":NSStringFromClass(view.class)?:@"",
+                @"gestureClass":NSStringFromClass(gesture.class)?:@"",@"enabled":@(gesture.enabled),@"state":@(gesture.state)}];
+        }
+        [pending addObjectsFromArray:view.subviews];
+    }
+    NSUInteger ancestorDepth=0;
+    for(UIView *ancestor=placement.view.superview;ancestor&&ancestorDepth<8;ancestor=ancestor.superview,ancestorDepth++)
+        for(UIGestureRecognizer *gesture in ancestor.gestureRecognizers)
+            [gestures addObject:@{@"relation":@"ancestor",@"depth":@(ancestorDepth),
+                @"viewClass":NSStringFromClass(ancestor.class)?:@"",@"gestureClass":NSStringFromClass(gesture.class)?:@"",
+                @"enabled":@(gesture.enabled),@"state":@(gesture.state)}];
+    NSMutableArray *remoteLayers=[NSMutableArray array];NSUInteger layerBudget=180;
+    TaskAppendRemoteLayerProbe(placement.view.layer,@"placement",remoteLayers,&layerBudget,0);
+    details[@"scrollViews"]=scrolls;details[@"gestureRecognizers"]=gestures;details[@"remoteLayers"]=remoteLayers;
+    TaskLivePreviewProbeCount++;
+    TaskAppendPlacementProbe(@"gnoix-live-preview-state",details);
+}
+
 @interface LCOrbitTaskCard : UIView
 @property(nonatomic,weak) LCOrbitTaskOverviewController *owner;
 @property(nonatomic) NSUInteger index;
@@ -1526,6 +1615,19 @@ static UIWindow *OverviewWindow;
         [placement suppressLayerInput];
         [placement suppressGuestGestures];
     }
+    // Read-only sampling after input suppression; card order and geometry remain untouched.
+    LCOrbitTaskCard *probeCard=nil;
+    if(self.cards.count) {
+        NSUInteger preferred=MIN(self.selectedIndex,self.cards.count-1);
+        LCOrbitTaskCard *candidate=self.cards[preferred];
+        if(candidate.placement&&[self.tasks[candidate.index][@"backend"] isEqual:@"gnoix"])probeCard=candidate;
+        if(!probeCard)for(LCOrbitTaskCard *candidate in self.cards)
+            if(candidate.placement&&[self.tasks[candidate.index][@"backend"] isEqual:@"gnoix"]) {
+                probeCard=candidate;
+                if([self.tasks[candidate.index][@"active"] boolValue])break;
+            }
+    }
+    if(probeCard)TaskAppendLivePreviewProbe(probeCard,self.tasks[probeCard.index],self.pages,self.activePreviewOnly);
     if(native) {
         for(LCOrbitTaskCard *card in self.cards) {
             NSDictionary *task=self.tasks[card.index];
