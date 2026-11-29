@@ -447,14 +447,6 @@ static UIWindow *OverviewWindow;
             } else {
                 card.accessibilityHint=@"暂无可用画面，轻点切换到此原生自适应窗口";
             }
-            card.centerIcon.accessibilityIdentifier=[@"orbit.task.center-icon." stringByAppendingString:token];
-            card.centerIcon.contentMode=UIViewContentModeScaleAspectFit;
-            card.centerIcon.tintColor=UIColor.whiteColor;
-            card.centerIcon.layer.cornerRadius=18;
-            card.centerIcon.layer.cornerCurve=kCACornerCurveContinuous;
-            card.centerIcon.clipsToBounds=YES;
-            [card.preview addSubview:card.centerIcon];
-            card.accessibilityHint=@"轻点切换到此原生自适应窗口";
         } else {
             if(self.activePreviewOnly && !TaskUsesPiP(controller)) {
                 // The overview lives in a *higher UIWindow*. Any opaque icon
