@@ -135,3 +135,5 @@ jobs:
           fi
           echo "Versioned: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/LCFloatingMenu.dylib"
           echo "Latest: https://github.com/$GITHUB_REPOSITORY/releases/download/$LATEST_TAG/LCFloatingMenu.dylib"
+
+# Retry push trigger: re-run the diagnostic build after a GitHub Actions startup failure.
