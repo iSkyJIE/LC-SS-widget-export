@@ -1472,8 +1472,8 @@ static void FMEnsureWindowOrientationLayout(void) {
     isEnsuring = YES;
 
     @try {
-        // A foldable can expose a scene whose usable geometry differs from
-        // UIScreen.mainScreen.bounds. Never derive every window's frame from
+        // A foldable can expose scene geometry that differs from the
+        // device-wide screen bounds. Never derive every window's frame from
         // the physical screen: use each foreground UIWindowScene independently.
         for(UIScene *candidate in UIApplication.sharedApplication.connectedScenes) {
             if(![candidate isKindOfClass:UIWindowScene.class]) continue;
