@@ -119,6 +119,7 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
 @interface LCOrbitTaskPlacement : NSObject
 @property(nonatomic,strong) UIViewController *controller;
 @property(nonatomic,strong) UIView *view;
+@property(nonatomic,strong) UIView *contentView;
 @property(nonatomic,strong) UIView *parent;
 @property(nonatomic,strong) UIView *shadow;
 @property(nonatomic,strong) NSArray<NSLayoutConstraint *> *externalConstraints;
@@ -132,6 +133,7 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
 @property(nonatomic,strong) UIView *firstResponder;
 @property(nonatomic,strong) NSMapTable<CALayer *,NSNumber *> *layerInput;
 @property(nonatomic) BOOL hidden, interactive, accessibilityHidden;
+@property(nonatomic) BOOL contentInteractive, contentAccessibilityHidden;
 - (instancetype)initWithController:(UIViewController *)controller;
 - (void)restore;
 - (void)restoreConstraints;
@@ -154,7 +156,7 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
                 }
             }
         }
-        _view=geometryView;_parent=_view.superview;
+        _view=geometryView;_contentView=controllerView;_parent=_view.superview;
         if(!TaskGestureHierarchyProbeLogged &&
            [NSStringFromClass(controller.class) containsString:@"LCMultitaskSceneViewController"]) {
             NSMutableArray<NSDictionary *> *recognizers=[NSMutableArray array];
@@ -233,6 +235,8 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
         }
         _hidden=_view.hidden;_interactive=_view.userInteractionEnabled;
         _accessibilityHidden=_view.accessibilityElementsHidden;
+        _contentInteractive=_contentView.userInteractionEnabled;
+        _contentAccessibilityHidden=_contentView.accessibilityElementsHidden;
         // Only the foreground guest can own the active responder. Searching the
         // full UIKit tree of every background guest stalls large task decks.
         _firstResponder=controller==[LCOrbitMultitask activeWindow]?TaskFirstResponder(controllerView):nil;
@@ -246,6 +250,12 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
         [NSLayoutConstraint deactivateConstraints:_externalConstraints];
         _layerInput=[NSMapTable weakToStrongObjectsMapTable];
         [self suppressLayerInput];
+        // Preserve the host-owned floating-card container while preventing the
+        // remote guest scene itself from consuming gestures meant for the deck.
+        if(_contentView!=_view) {
+            _contentView.userInteractionEnabled=NO;
+            _contentView.accessibilityElementsHidden=YES;
+        }
         _view.hidden=NO;_view.alpha=1;_view.clipsToBounds=YES;
         _view.layer.cornerCurve=kCACornerCurveContinuous;
 
@@ -265,11 +275,28 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
     SuppressLayerInput(self.view.layer,self.layerInput);
     Class hostClass=NSClassFromString(@"CALayerHost");
     if(hostClass)SuppressRemoteLayers(self.view.layer,hostClass,self.layerInput);
+    static BOOL logged=NO;
+    if(!logged && [NSStringFromClass(self.controller.class) containsString:@"LCMultitaskSceneViewController"]) {
+        NSMutableArray *layers=[NSMutableArray array];NSUInteger budget=240;
+        TaskAppendRemoteLayerProbe(self.view.layer,@"post-suppression",layers,&budget,0);
+        logged=TaskAppendPlacementProbe(@"gnoix-remote-input-suppression",@{
+            @"controllerClass":NSStringFromClass(self.controller.class)?:@"",
+            @"geometryViewClass":NSStringFromClass(self.view.class)?:@"",
+            @"geometryInteractionEnabled":@(self.view.userInteractionEnabled),
+            @"contentViewClass":NSStringFromClass(self.contentView.class)?:@"",
+            @"contentInteractionEnabled":@(self.contentView.userInteractionEnabled),
+            @"remoteLayers":layers
+        });
+    }
 }
 - (void)restore {
     [self.shadow removeFromSuperview];
     self.view.hidden=self.hidden;self.view.userInteractionEnabled=self.interactive;
     self.view.accessibilityElementsHidden=self.accessibilityHidden;
+    if(self.contentView && self.contentView!=self.view) {
+        self.contentView.userInteractionEnabled=self.contentInteractive;
+        self.contentView.accessibilityElementsHidden=self.contentAccessibilityHidden;
+    }
     self.view.transform=self.transform;self.view.center=self.center;self.view.alpha=self.alpha;self.view.clipsToBounds=self.clipsToBounds;
     self.view.layer.cornerCurve=self.cornerCurve;self.view.layer.cornerRadius=self.cornerRadius;self.view.layer.zPosition=self.depth;
     SEL set=NSSelectorFromString(@"setAllowsHitTesting:");
@@ -588,34 +615,12 @@ static UIWindow *OverviewWindow;
             }
         } else {
             if(self.activePreviewOnly && !TaskUsesPiP(controller)) {
-                // The overview lives in a *higher UIWindow*. Any opaque icon
-                // card in it will cover the live scene regardless of card order.
-                // Render static artwork beside the real scene instead, using
-                // the same host-layer zPosition as all the live task previews.
-                UIView *posterParent=self.placements.firstObject.parent ?: self.backdrop.superview;
-                UIView *poster=[UIView new];
-                poster.backgroundColor=[UIColor colorWithWhite:.16 alpha:1];
-                poster.layer.cornerRadius=28;
-                poster.layer.cornerCurve=kCACornerCurveContinuous;
-                poster.clipsToBounds=YES;
-                poster.layer.borderWidth=.5;
-                poster.layer.borderColor=[UIColor.whiteColor colorWithAlphaComponent:.20].CGColor;
-                poster.userInteractionEnabled=NO;
-                poster.accessibilityIdentifier=[@"orbit.task.static-poster." stringByAppendingString:token];
-                if(posterParent) {
-                    [posterParent addSubview:poster];
-                    card.staticPoster=poster;
-                } else {
-                    // Defensive fallback: no host available, so leave the icon
-                    // card in the overview rather than showing an empty card.
-                    [poster removeFromSuperview];
-                    poster=card.preview;
-                }
-                if(poster==card.preview) {
-                    poster.backgroundColor=[UIColor colorWithWhite:.16 alpha:1];
-                    poster.layer.borderWidth=.5;
-                    poster.layer.borderColor=[UIColor.whiteColor colorWithAlphaComponent:.20].CGColor;
-                }
+                // In active-only mode, inactive tasks are represented only by
+                // their static card in the overview. Never insert poster siblings
+                // into Gnoix's native floating-card hierarchy.
+                card.preview.backgroundColor=[UIColor colorWithWhite:.16 alpha:1];
+                card.preview.layer.borderWidth=.5;
+                card.preview.layer.borderColor=[UIColor.whiteColor colorWithAlphaComponent:.20].CGColor;
                 card.centerIcon=[[UIImageView alloc] initWithImage:card.icon.image];
                 card.centerIcon.accessibilityIdentifier=[@"orbit.task.center-icon." stringByAppendingString:token];
                 card.centerIcon.contentMode=UIViewContentModeScaleAspectFit;
@@ -623,7 +628,7 @@ static UIWindow *OverviewWindow;
                 card.centerIcon.layer.cornerRadius=18;
                 card.centerIcon.layer.cornerCurve=kCACornerCurveContinuous;
                 card.centerIcon.clipsToBounds=YES;
-                [poster addSubview:card.centerIcon];
+                [card.preview addSubview:card.centerIcon];
                 card.accessibilityHint=@"静态图标预览，轻点切换到此 App";
             } else {
                 card.preview.backgroundColor=[UIColor colorWithWhite:.16 alpha:1];
@@ -1547,7 +1552,10 @@ static UIWindow *OverviewWindow;
         if(placement)[placements addObject:placement];
     }
     LCOrbitTaskOverviewController *controller=[LCOrbitTaskOverviewController new];controller.hostScene=scene;controller.tasks=tasks;controller.apps=[apps copy];controller.launchHandler=handler;controller.placements=placements;controller.sceneBounds=scene.coordinateSpace.bounds;
-    controller.gridPresentation=[LCOrbitMultitask taskSwitcherPresentation]==1;
+    // The active-only Gnoix mode follows the iOS-style horizontal card deck;
+    // grid presentation is a separate layout and must not change this mode.
+    controller.gridPresentation=!(native&&activePreviewOnly) &&
+        ([LCOrbitMultitask taskSwitcherPresentation]==1);
     controller.activePreviewOnly=activePreviewOnly;
     controller.initialDockVisible=restoredDock;
     controller.dockIconSize=MIN(50,MAX(24,size));
