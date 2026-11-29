@@ -380,7 +380,7 @@ static void GnoixAppendControllerInventory(UIViewController *controller,NSString
             entry[@"contentViewFrame"]=NSStringFromCGRect(contentView.frame);
             entry[@"contentViewLayerClass"]=NSStringFromClass([contentView.layer class])?:@"";
             NSMutableArray *contentLayers=[NSMutableArray array];NSUInteger layerBudget=100;
-            GnoixAppendLayerInventory(contentView.layer,@"content",&contentLayers,&layerBudget,0);
+            GnoixAppendLayerInventory(contentView.layer,@"content",contentLayers,&layerBudget,0);
             if(contentLayers.count)entry[@"contentLayerTree"]=contentLayers;
         }
     }
