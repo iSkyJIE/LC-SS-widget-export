@@ -408,7 +408,9 @@ static UIWindow *OverviewWindow;
     UITapGestureRecognizer *background=[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(backgroundTapped:)];background.delegate=self;[self.view addGestureRecognizer:background];
     self.cards=[NSMutableArray array];
     for(NSUInteger index=0;index<self.tasks.count;index++) {
-        NSDictionary *task=self.tasks[index];UIViewController *controller=task[@"window"];NSString *token=task[@"token"];
+        NSDictionary *task=self.tasks[index];UIViewController *controller=task[@"window"];
+        if(!controller&&[task[@"backend"] isEqual:@"gnoix"])controller=task[@"gnoixPreviewController"];
+        NSString *token=task[@"token"];
         LCOrbitTaskCard *card=[LCOrbitTaskCard new];card.owner=self;card.index=index;card.accessibilityIdentifier=[@"orbit.task.card." stringByAppendingString:token];card.isAccessibilityElement=YES;card.accessibilityTraits=UIAccessibilityTraitButton;card.accessibilityLabel=task[@"title"]?:@"App";[self.pages addSubview:card];[self.cards addObject:card];
         card.icon=[[UIImageView alloc] initWithImage:TaskIcon(task)?:[UIImage systemImageNamed:@"app.fill"]];card.icon.accessibilityIdentifier=[@"orbit.task.icon." stringByAppendingString:token];card.icon.contentMode=UIViewContentModeScaleAspectFit;card.icon.layer.cornerRadius=6;card.icon.clipsToBounds=YES;card.icon.tintColor=UIColor.whiteColor;[card addSubview:card.icon];
         card.name=[UILabel new];card.name.text=card.accessibilityLabel;card.name.font=[UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];card.name.textColor=UIColor.whiteColor;card.name.numberOfLines=1;card.name.lineBreakMode=NSLineBreakByTruncatingTail;card.name.accessibilityIdentifier=[@"orbit.task.name." stringByAppendingString:token];[card addSubview:card.name];
@@ -1230,7 +1232,13 @@ static UIWindow *OverviewWindow;
        (!native&&![LCOrbitMultitask isManagingWindows])||
        !CGRectEqualToRect(self.hostScene.coordinateSpace.bounds,self.sceneBounds)){[LCOrbitTaskSwitcher dismiss];return;}
     NSArray *running=self.apps?[LCOrbitMultitask runningTasksForApps:self.apps]:[LCOrbitMultitask runningTasks];
-    for(NSDictionary *task in self.tasks) { BOOL exists=NO;for(NSDictionary *current in running)if([current[@"token"] isEqual:task[@"token"]]&&current[@"window"]==task[@"window"])exists=YES;if(!exists){[LCOrbitTaskSwitcher dismiss];return;} }
+    for(NSDictionary *task in self.tasks) {
+        BOOL exists=NO;
+        for(NSDictionary *current in running)
+            if([current[@"token"] isEqual:task[@"token"]]&&current[@"window"]==task[@"window"]&&
+               current[@"gnoixPreviewController"]==task[@"gnoixPreviewController"])exists=YES;
+        if(!exists){[LCOrbitTaskSwitcher dismiss];return;}
+    }
     for(LCOrbitTaskPlacement *placement in self.placements) {
         if(TaskUsesPiP(placement.controller)||placement.view.superview!=placement.parent){[LCOrbitTaskSwitcher dismiss];return;}
         [placement suppressLayerInput];
@@ -1238,7 +1246,7 @@ static UIWindow *OverviewWindow;
     if(native) {
         for(LCOrbitTaskCard *card in self.cards) {
             NSDictionary *task=self.tasks[card.index];
-            if(![task[@"backend"] isEqual:@"gnoix"])continue;
+            if(![task[@"backend"] isEqual:@"gnoix"]||card.placement)continue;
             BOOL allowed=!self.activePreviewOnly||[task[@"active"] boolValue];
             UIImage *image=allowed?[LCOrbitMultitask nativePreviewForTask:task]:nil;
             if(image) {
@@ -1338,10 +1346,14 @@ static UIWindow *OverviewWindow;
         for(NSDictionary *task in tasks)if([task[@"active"] boolValue]){liveWindow=task[@"window"];break;}
     }
     NSMutableArray *placements=[NSMutableArray array];
-    for(NSDictionary *task in tasks) if(![task[@"native"] boolValue] && !TaskUsesPiP(task[@"window"]) &&
-            (!activePreviewOnly || task[@"window"]==liveWindow)) {
-        UIViewController *window=task[@"window"];
-        if(![window isKindOfClass:UIViewController.class]) continue;
+    for(NSDictionary *task in tasks) {
+        BOOL gnoix=[task[@"backend"] isEqual:@"gnoix"];
+        UIViewController *window=gnoix?task[@"gnoixPreviewController"]:task[@"window"];
+        BOOL eligible=gnoix ? (window&&(!activePreviewOnly||[task[@"active"] boolValue])) :
+            (![task[@"native"] boolValue] && window && !TaskUsesPiP(window) &&
+             (!activePreviewOnly || window==liveWindow));
+        if(!eligible||![window isKindOfClass:UIViewController.class]||
+           !window.isViewLoaded||!window.view.superview||window.view.window.windowScene!=scene)continue;
         LCOrbitTaskPlacement *placement=[[LCOrbitTaskPlacement alloc] initWithController:window];
         if(placement)[placements addObject:placement];
     }
@@ -1389,7 +1401,8 @@ static UIWindow *OverviewWindow;
     if(!window)return NO;
     // Icon-only cards are still part of the overview even though they don't
     // borrow the live scene. Preserve task-exit ownership and notifications.
-    for(NSDictionary *task in CurrentOverview.tasks)if(task[@"window"]==window)return YES;
+    for(NSDictionary *task in CurrentOverview.tasks)
+        if(task[@"window"]==window||task[@"gnoixPreviewController"]==window)return YES;
     return NO;
 }
 @end
