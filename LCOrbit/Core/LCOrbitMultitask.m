@@ -190,8 +190,8 @@ static BOOL GnoixSelectorHasObjectReturn(Method method) {
     char type[8]={0};method_getReturnType(method,type,sizeof(type));
     return type[0]=='@';
 }
-static id GnoixTryImageGetters(id object,NSArray<NSString *> *members) {
-    if(!object)return nil;
+static id GnoixTryImageGetters(id object,NSArray<NSString *> *members,NSUInteger depth) {
+    if(!object||depth>2)return nil;
     NSUInteger attempted=0;
     for(NSString *name in members) {
         NSString *lower=name.lowercaseString;
@@ -209,7 +209,7 @@ static id GnoixTryImageGetters(id object,NSArray<NSString *> *members) {
             id image=GnoixImageValue(value);if(image)return image;
             if(value&&value!=object) {
                 NSArray *nested=GnoixRuntimeMemberNames([value class]);
-                image=GnoixTryImageGetters(value,nested);if(image)return image;
+                image=GnoixTryImageGetters(value,nested,depth+1);if(image)return image;
             }
         } @catch(__unused NSException *exception) {}
         if(++attempted>=32)break;
@@ -246,7 +246,7 @@ static id GnoixPreviewImage(NSString *uuid) {
         for(NSString *key in @[@"livePreviewImage",@"previewImage",@"snapshotImage",@"screenshot",@"snapshot",@"thumbnail",@"preview",@"appSnapshot",@"windowSnapshot",@"taskSnapshot",@"image",@"contents",@"layer",@"window",@"view",@"surface",@"contentView"]) {
             id image=GnoixImageValue(GnoixReadObject(matched,key));if(image)return image;
         }
-        id image=GnoixTryImageGetters(matched,GnoixRuntimeMemberNames([matched class]));
+        id image=GnoixTryImageGetters(matched,GnoixRuntimeMemberNames([matched class]),0);
         if(image)return image;
     }
     NSArray *bridgeMembers=GnoixRuntimeMemberNames(bridge?[bridge class]:Nil);
