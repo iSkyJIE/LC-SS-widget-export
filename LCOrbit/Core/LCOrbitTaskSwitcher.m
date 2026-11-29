@@ -92,6 +92,29 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
     if([layer isKindOfClass:hostClass])SuppressLayerInput(layer,saved);
     for(CALayer *child in layer.sublayers)SuppressRemoteLayers(child,hostClass,saved);
 }
+static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableArray *items,NSUInteger *budget,NSUInteger depth) {
+    if(!layer||!*budget||depth>12)return;
+    (*budget)--;
+    NSString *cls=NSStringFromClass(layer.class)?:@"";
+    BOOL supportsHitTesting=[layer respondsToSelector:NSSelectorFromString(@"allowsHitTesting")];
+    NSMutableDictionary *entry=[@{
+        @"path":path?:@"",
+        @"class":cls,
+        @"zPosition":@(layer.zPosition),
+        @"bounds":NSStringFromCGRect(layer.bounds),
+        @"supportsAllowsHitTesting":@(supportsHitTesting)
+    } mutableCopy];
+    if(supportsHitTesting)
+        entry[@"allowsHitTesting"]=@(((BOOL(*)(id,SEL))objc_msgSend)(layer,NSSelectorFromString(@"allowsHitTesting")));
+    if([cls containsString:@"Host"]||[cls containsString:@"Context"]||[cls containsString:@"Scene"])
+        entry[@"remoteOrSceneLayer"]=@YES;
+    [items addObject:entry];
+    NSUInteger index=0;
+    for(CALayer *child in layer.sublayers) {
+        if(!*budget)break;
+        TaskAppendRemoteLayerProbe(child,[NSString stringWithFormat:@"%@/L%lu",path?:@"",(unsigned long)index++],items,budget,depth+1);
+    }
+}
 
 @interface LCOrbitTaskPlacement : NSObject
 @property(nonatomic,strong) UIViewController *controller;
@@ -135,8 +158,26 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
         if(!TaskGestureHierarchyProbeLogged &&
            [NSStringFromClass(controller.class) containsString:@"LCMultitaskSceneViewController"]) {
             NSMutableArray<NSDictionary *> *recognizers=[NSMutableArray array];
+            NSMutableArray<NSDictionary *> *scrollViews=[NSMutableArray array];
+            NSMutableArray<NSDictionary *> *remoteLayers=[NSMutableArray array];
+            NSUInteger layerBudget=240;
+            TaskAppendRemoteLayerProbe(geometryView.layer,@"root",remoteLayers,&layerBudget,0);
             NSUInteger depth=0;
             for(UIView *ancestor=geometryView.superview;ancestor;ancestor=ancestor.superview,depth++) {
+                if([ancestor isKindOfClass:UIScrollView.class]) {
+                    UIScrollView *scroll=(UIScrollView *)ancestor;
+                    [scrollViews addObject:@{
+                        @"relation":@"ancestor", @"depth":@(depth),
+                        @"class":NSStringFromClass(ancestor.class)?:@"",
+                        @"contentSize":NSStringFromCGSize(scroll.contentSize),
+                        @"contentOffset":NSStringFromCGPoint(scroll.contentOffset),
+                        @"zoomScale":@(scroll.zoomScale),
+                        @"minimumZoomScale":@(scroll.minimumZoomScale),
+                        @"maximumZoomScale":@(scroll.maximumZoomScale),
+                        @"scrollEnabled":@(scroll.scrollEnabled),
+                        @"pinchEnabled":@(scroll.pinchGestureRecognizer.enabled)
+                    }];
+                }
                 for(UIGestureRecognizer *gesture in ancestor.gestureRecognizers) {
                     [recognizers addObject:@{
                         @"relation":@"ancestor", @"depth":@(depth),
@@ -153,6 +194,20 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
             while(pending.count) {
                 UIView *view=pending.lastObject;
                 [pending removeLastObject];
+                if([view isKindOfClass:UIScrollView.class]) {
+                    UIScrollView *scroll=(UIScrollView *)view;
+                    [scrollViews addObject:@{
+                        @"relation":@"subtree",
+                        @"class":NSStringFromClass(view.class)?:@"",
+                        @"contentSize":NSStringFromCGSize(scroll.contentSize),
+                        @"contentOffset":NSStringFromCGPoint(scroll.contentOffset),
+                        @"zoomScale":@(scroll.zoomScale),
+                        @"minimumZoomScale":@(scroll.minimumZoomScale),
+                        @"maximumZoomScale":@(scroll.maximumZoomScale),
+                        @"scrollEnabled":@(scroll.scrollEnabled),
+                        @"pinchEnabled":@(scroll.pinchGestureRecognizer.enabled)
+                    }];
+                }
                 for(UIGestureRecognizer *gesture in view.gestureRecognizers) {
                     [recognizers addObject:@{
                         @"relation":@"subtree",
@@ -171,7 +226,9 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
                 @"geometryViewClass":NSStringFromClass(geometryView.class)?:@"",
                 @"parentClass":NSStringFromClass(geometryView.superview.class)?:@"",
                 @"windowClass":NSStringFromClass(geometryView.window.class)?:@"",
-                @"recognizers":recognizers
+                @"recognizers":recognizers,
+                @"scrollViews":scrollViews,
+                @"remoteLayers":remoteLayers
             });
         }
         _hidden=_view.hidden;_interactive=_view.userInteractionEnabled;
