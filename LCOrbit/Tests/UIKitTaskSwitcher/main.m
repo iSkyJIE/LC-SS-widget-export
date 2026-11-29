@@ -618,8 +618,9 @@ static void Run(UIWindowScene *scene) {
           CGRectEqualToRect(staticWindow.view.frame,staticFrame)&&!liveWindow.view.hidden&&
           !Find(iconOverview,@"orbit.task.center-icon.LIVE"));
     Check(@"active-only-keeps-native-card-order-and-selection",
-          staticCard&&liveCard&&staticCard.index<liveCard.index&&pagesOn&&
-          pagesOn.contentOffset.x>=0);
+          staticCard&&liveCard&&pagesOn&&
+          [pagesOn.subviews indexOfObjectIdenticalTo:staticCard]<
+          [pagesOn.subviews indexOfObjectIdenticalTo:liveCard]&&pagesOn.contentOffset.x>=0);
     [switcher dismiss];
     Check(@"active-only-restores-live-app-window",liveWindow.view.superview!=nil&&
           ![switcher isPresentingWindow:liveWindow]);
