@@ -1,7 +1,6 @@
 #import "LCOrbitMultitask.h"
 #import "LCOrbitHost.h"
 #import "LCOrbitStorage.h"
-#import "LCOrbitLog.h"
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/message.h>
@@ -156,8 +155,9 @@ static id GnoixImageValue(id value) {
             id image=GnoixImageValue(value[key]);if(image)return image;
         }
     }
-    if([value isKindOfClass:CALayer.class]) {
-        id contents=((CALayer *)value).contents;
+    Class layerClass=NSClassFromString(@"CALayer");
+    if(layerClass&&[value isKindOfClass:layerClass]) {
+        id contents=((id(*)(id,SEL))objc_msgSend)(value,NSSelectorFromString(@"contents"));
         if(imageClass&&[contents isKindOfClass:imageClass])return contents;
     }
     return nil;
@@ -173,7 +173,7 @@ static id GnoixPreviewImage(NSString *uuid) {
     for(NSString *name in directNames)if([bridge respondsToSelector:NSSelectorFromString(name)])[direct addObject:name];
     if(!GnoixPreviewProbeLogged) {
         GnoixPreviewProbeLogged=YES;
-        [LCOrbitLog appendEvent:@"gnoix-preview-probe" details:@{
+        NSDictionary *probe=@{
             @"bridgeClass":bridge?NSStringFromClass([bridge class]):@"none",
             @"sessionCollection":@(sessions!=nil),@"sessionCount":@(sessions.count),
             @"matchedSession":@(matched!=nil),
@@ -181,7 +181,12 @@ static id GnoixPreviewImage(NSString *uuid) {
             @"bridgeRuntimeMembers":GnoixRuntimeMemberNames(bridge?[bridge class]:Nil),
             @"sessionRuntimeMembers":GnoixRuntimeMemberNames(matched?[matched class]:Nil),
             @"directImageSelectors":direct
-        } kind:@"runtime"];
+        };
+        Class logger=NSClassFromString(@"LCOrbitLog");
+        SEL append=NSSelectorFromString(@"appendEvent:details:kind:");
+        if([logger respondsToSelector:append])
+            ((void(*)(id,SEL,id,id,id))objc_msgSend)(logger,append,@"gnoix-preview-probe",probe,@"runtime");
+        else NSLog(@"[LCFloatingMenu] Gnoix preview probe: %@",probe);
     }
     if(matched) {
         for(NSString *key in @[@"livePreviewImage",@"previewImage",@"snapshotImage",@"screenshot",@"snapshot",@"thumbnail",@"preview",@"appSnapshot",@"windowSnapshot",@"taskSnapshot",@"image",@"contents"]) {
