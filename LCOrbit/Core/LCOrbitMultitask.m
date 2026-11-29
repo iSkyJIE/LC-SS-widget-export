@@ -153,7 +153,7 @@ static id GnoixImageValue(id value) {
     }
     if([value isKindOfClass:NSDictionary.class]) {
         for(NSString *key in @[@"image",@"data",@"contents",@"snapshotImage"]) {
-            UIImage *image=GnoixImageValue(value[key]);if(image)return image;
+            id image=GnoixImageValue(value[key]);if(image)return image;
         }
     }
     if([value isKindOfClass:CALayer.class]) {
@@ -185,9 +185,9 @@ static id GnoixPreviewImage(NSString *uuid) {
     }
     if(matched) {
         for(NSString *key in @[@"livePreviewImage",@"previewImage",@"snapshotImage",@"screenshot",@"snapshot",@"thumbnail",@"preview",@"appSnapshot",@"windowSnapshot",@"taskSnapshot",@"image",@"contents"]) {
-            UIImage *image=GnoixImageValue(GnoixReadObject(matched,key));if(image)return image;
+            id image=GnoixImageValue(GnoixReadObject(matched,key));if(image)return image;
         }
-        UIImage *layerImage=GnoixImageValue(GnoixReadObject(matched,@"layer"));
+        id layerImage=GnoixImageValue(GnoixReadObject(matched,@"layer"));
         if(layerImage)return layerImage;
     }
     for(NSString *name in direct) {
@@ -198,7 +198,7 @@ static id GnoixPreviewImage(NSString *uuid) {
         if(returnType[0]!='@')continue;
         @try {
             id value=((id(*)(id,SEL,id))objc_msgSend)(bridge,selector,uuid);
-            UIImage *image=GnoixImageValue(value);if(image)return image;
+            id image=GnoixImageValue(value);if(image)return image;
         } @catch(__unused NSException *exception) {}
     }
     return nil;
@@ -518,7 +518,7 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
             task[@"native"]=@YES;
             task[@"backend"]=@"gnoix";
             task[@"active"]=@([uuid isEqualToString:focused]);
-            UIImage *preview=GnoixPreviewImage(uuid);
+            id preview=GnoixPreviewImage(uuid);
             if(preview)task[@"nativePreviewImage"]=preview;
             task[@"token"]=[NSString stringWithFormat:@"gnoix-native:%@:%@",uuid,guest[@"identity"]?:guest[@"path"]?:@""];
             [tasks addObject:task];
