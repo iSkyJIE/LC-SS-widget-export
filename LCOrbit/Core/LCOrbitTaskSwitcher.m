@@ -73,7 +73,13 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
 @property(nonatomic,strong) UIViewController *controller;
 @property(nonatomic,strong) UIView *view;
 @property(nonatomic,strong) UIView *parent;
+@property(nonatomic,strong) UIView *originalParent;
 @property(nonatomic,strong) UIView *shadow;
+@property(nonatomic) NSUInteger originalSubviewIndex;
+@property(nonatomic) CGRect originalBounds;
+@property(nonatomic) UIViewAutoresizing originalAutoresizingMask;
+@property(nonatomic) BOOL originalTranslatesAutoresizingMaskIntoConstraints;
+@property(nonatomic) BOOL embeddedPreview;
 @property(nonatomic,strong) NSArray<NSLayoutConstraint *> *externalConstraints;
 @property(nonatomic) CGRect originalFrame;
 @property(nonatomic) CGPoint center;
@@ -86,6 +92,7 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
 @property(nonatomic,strong) NSMapTable<CALayer *,NSNumber *> *layerInput;
 @property(nonatomic) BOOL hidden, interactive, accessibilityHidden;
 - (instancetype)initWithController:(UIViewController *)controller;
+- (void)mountInView:(UIView *)container;
 - (void)restore;
 - (void)restoreConstraints;
 - (void)suppressLayerInput;
@@ -93,7 +100,10 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
 @implementation LCOrbitTaskPlacement
 - (instancetype)initWithController:(UIViewController *)controller {
     if((self=[super init])) {
-        _controller=controller;_view=controller.view;_parent=_view.superview;
+        _controller=controller;_view=controller.view;_parent=_view.superview;_originalParent=_parent;
+        _originalSubviewIndex=[_parent.subviews indexOfObjectIdenticalTo:_view];
+        _originalBounds=_view.bounds;_originalAutoresizingMask=_view.autoresizingMask;
+        _originalTranslatesAutoresizingMaskIntoConstraints=_view.translatesAutoresizingMaskIntoConstraints;
         _hidden=_view.hidden;_interactive=_view.userInteractionEnabled;
         _accessibilityHidden=_view.accessibilityElementsHidden;
         // Only the foreground guest can own the active responder. Searching the
@@ -122,6 +132,23 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
     }
     return self;
 }
+- (void)mountInView:(UIView *)container {
+    if(!container||!self.view||self.view.superview==container)return;
+    // Gnoix hosts its remote scene inside a higher-level passthrough window.
+    // Keep the remote CALayerHost intact, but move its owning view into our
+    // clipped card so it is composited by the overview window, not by Gnoix's
+    // always-on-top overlay window.
+    [self.view removeFromSuperview];
+    self.parent=container;
+    container.clipsToBounds=YES;
+    [container addSubview:self.view];
+    self.view.translatesAutoresizingMaskIntoConstraints=YES;
+    self.view.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    self.view.bounds=self.originalBounds;
+    self.view.center=CGPointMake(CGRectGetMidX(container.bounds),CGRectGetMidY(container.bounds));
+    self.view.transform=CGAffineTransformIdentity;
+    self.embeddedPreview=YES;
+}
 - (void)suppressLayerInput {
     // A hosted scene can receive touches at its Core Animation context
     // even when the enclosing UIKit view has userInteractionEnabled=NO.
@@ -131,6 +158,15 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
 }
 - (void)restore {
     [self.shadow removeFromSuperview];
+    if(self.embeddedPreview&&self.originalParent) {
+        [self.view removeFromSuperview];
+        NSUInteger index=MIN(self.originalSubviewIndex,self.originalParent.subviews.count);
+        [self.originalParent insertSubview:self.view atIndex:index];
+        self.parent=self.originalParent;
+        self.view.translatesAutoresizingMaskIntoConstraints=self.originalTranslatesAutoresizingMaskIntoConstraints;
+        self.view.autoresizingMask=self.originalAutoresizingMask;
+        self.view.bounds=self.originalBounds;
+    }
     self.view.hidden=self.hidden;self.view.userInteractionEnabled=self.interactive;
     self.view.accessibilityElementsHidden=self.accessibilityHidden;
     self.view.transform=self.transform;self.view.center=self.center;self.view.alpha=self.alpha;self.view.clipsToBounds=self.clipsToBounds;
@@ -421,8 +457,9 @@ static UIWindow *OverviewWindow;
         LCOrbitTaskPlacement *placement=nil;for(LCOrbitTaskPlacement *candidate in self.placements)if(candidate.controller==controller)placement=candidate;
         if(placement) {
             card.placement=placement;
-            // The real controller and view stay in the original window; the
-            // transparent overview is the sole touch surface for gestures.
+            if([task[@"backend"] isEqual:@"gnoix"])
+                [placement mountInView:card.preview];
+            // The transparent overview remains the sole touch surface for gestures.
             placement.view.userInteractionEnabled=NO;placement.view.accessibilityElementsHidden=YES;
         } else if([task[@"native"] boolValue]) {
             card.preview.backgroundColor=[UIColor colorWithWhite:.16 alpha:1];
@@ -455,7 +492,8 @@ static UIWindow *OverviewWindow;
                 // card in it will cover the live scene regardless of card order.
                 // Render static artwork beside the real scene instead, using
                 // the same host-layer zPosition as all the live task previews.
-                UIView *posterParent=self.placements.firstObject.parent ?: self.backdrop.superview;
+                UIView *posterParent=[task[@"backend"] isEqual:@"gnoix"]?self.view:
+                    (self.placements.firstObject.parent ?: self.backdrop.superview);
                 UIView *poster=[UIView new];
                 poster.backgroundColor=[UIColor colorWithWhite:.16 alpha:1];
                 poster.layer.cornerRadius=28;
@@ -523,7 +561,7 @@ static UIWindow *OverviewWindow;
     // content itself; its effect was then toggled during entrance/dismissal,
     // producing an intermittently transparent or unexpectedly dark canvas.
     // Keep native-only overviews self-contained with a deterministic surface.
-    if(!self.placements.count) {
+    if(!self.placements.count||[LCOrbitMultitask usesNativeTaskBackend]) {
         self.view.backgroundColor=[UIColor colorWithWhite:.055 alpha:.82];
         return;
     }
@@ -669,7 +707,8 @@ static UIWindow *OverviewWindow;
         }
         LCOrbitTaskPlacement *placement=card.placement;
         if(!placement)continue;
-        CGRect frame=[card.preview convertRect:card.preview.bounds toView:placement.parent];
+        CGRect frame=placement.embeddedPreview?card.preview.bounds:
+            [card.preview convertRect:card.preview.bounds toView:placement.parent];
         CGSize source=placement.view.bounds.size;
         if(source.width<=0||source.height<=0||CGRectIsEmpty(frame))continue;
         CGFloat sx=frame.size.width/source.width,sy=frame.size.height/source.height;
@@ -818,6 +857,7 @@ static UIWindow *OverviewWindow;
 }
 - (CGRect)expandedFrameForCard:(LCOrbitTaskCard *)card {
     LCOrbitTaskPlacement *placement=card.placement;
+    if(placement.embeddedPreview)return self.view.bounds;
     return placement?[self.view convertRect:placement.originalFrame fromView:placement.parent]:self.view.bounds;
 }
 - (void)runTransitionWithDuration:(NSTimeInterval)duration damping:(CGFloat)damping velocity:(CGFloat)velocity
@@ -868,7 +908,7 @@ static UIWindow *OverviewWindow;
             if(other.placement)other.placement.view.alpha=0;
         }
         card.alpha=1;
-        card.preview.alpha=card.placement?0:1;
+        card.preview.alpha=card.placement.embeddedPreview?1:(card.placement?0:1);
         [self alignPreviewOfCard:card toFrame:[self expandedFrameForCard:card]];
         [self updateLiveGeometry];
         // Icon-only posters live in the host layer and must expand with the
