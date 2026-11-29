@@ -46,6 +46,15 @@ static BOOL TaskUsesPiP(UIViewController *window) {
     SEL ignoreSelector=NSSelectorFromString(@"shouldIgnoreSceneUpdates");
     return [scene respondsToSelector:ignoreSelector] && ((BOOL(*)(id,SEL))objc_msgSend)(scene,ignoreSelector);
 }
+static UIView *TaskGeometryViewForController(UIViewController *controller) {
+    UIView *view=controller.view;
+    if([NSStringFromClass(controller.class) containsString:@"LCMultitaskSceneViewController"]) {
+        for(UIView *ancestor=view.superview;ancestor;ancestor=ancestor.superview)
+            if([NSStringFromClass(ancestor.class) containsString:@"GnoixFloatingWindowCardView"])
+                return ancestor;
+    }
+    return view;
+}
 static UIView *TaskFirstResponder(UIView *view) {
     if(view.isFirstResponder) return view;
     for(UIView *child in view.subviews) { UIView *responder=TaskFirstResponder(child);if(responder)return responder; }
@@ -493,6 +502,7 @@ static UIImage *TaskIcon(NSDictionary *task) {
 @property(nonatomic,strong) UIView *staticPoster;
 @property(nonatomic,strong) UILabel *name;
 @property(nonatomic,strong) LCOrbitTaskPlacement *placement;
+@property(nonatomic) CGSize sourceSize;
 @property(nonatomic) CGAffineTransform restingTransform;
 @end
 @interface LCOrbitTaskOverviewController : UIViewController <UIScrollViewDelegate,UIGestureRecognizerDelegate>
@@ -613,7 +623,11 @@ static UIWindow *OverviewWindow;
         NSDictionary *task=self.tasks[index];UIViewController *controller=task[@"window"];
         if(!controller&&[task[@"backend"] isEqual:@"gnoix"])controller=task[@"gnoixPreviewController"];
         NSString *token=task[@"token"];
-        LCOrbitTaskCard *card=[LCOrbitTaskCard new];card.owner=self;card.index=index;card.accessibilityIdentifier=[@"orbit.task.card." stringByAppendingString:token];card.isAccessibilityElement=YES;card.accessibilityTraits=UIAccessibilityTraitButton;card.accessibilityLabel=task[@"title"]?:@"App";[self.pages addSubview:card];[self.cards addObject:card];
+        LCOrbitTaskCard *card=[LCOrbitTaskCard new];card.owner=self;card.index=index;
+        UIViewController *sourceController=controller;
+        if(!sourceController&&[task[@"backend"] isEqual:@"gnoix"])sourceController=task[@"gnoixPreviewController"];
+        if(sourceController.isViewLoaded)card.sourceSize=TaskGeometryViewForController(sourceController).bounds.size;
+        card.accessibilityIdentifier=[@"orbit.task.card." stringByAppendingString:token];card.isAccessibilityElement=YES;card.accessibilityTraits=UIAccessibilityTraitButton;card.accessibilityLabel=task[@"title"]?:@"App";[self.pages addSubview:card];[self.cards addObject:card];
         card.icon=[[UIImageView alloc] initWithImage:TaskIcon(task)?:[UIImage systemImageNamed:@"app.fill"]];card.icon.accessibilityIdentifier=[@"orbit.task.icon." stringByAppendingString:token];card.icon.contentMode=UIViewContentModeScaleAspectFit;card.icon.layer.cornerRadius=6;card.icon.clipsToBounds=YES;card.icon.tintColor=UIColor.whiteColor;[card addSubview:card.icon];
         card.name=[UILabel new];card.name.text=card.accessibilityLabel;card.name.font=[UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];card.name.textColor=UIColor.whiteColor;card.name.numberOfLines=1;card.name.lineBreakMode=NSLineBreakByTruncatingTail;card.name.accessibilityIdentifier=[@"orbit.task.name." stringByAppendingString:token];[card addSubview:card.name];
         card.preview=[UIView new];card.preview.accessibilityIdentifier=[@"orbit.task.preview." stringByAppendingString:token];card.preview.backgroundColor=UIColor.clearColor;card.preview.clipsToBounds=YES;card.preview.layer.cornerRadius=28;card.preview.layer.cornerCurve=kCACornerCurveContinuous;
@@ -789,7 +803,9 @@ static UIWindow *OverviewWindow;
     self.pages.contentSize=CGSizeMake(width+self.stride*lastPage,height);
     for(NSUInteger index=0;index<self.cards.count;index++) {
         LCOrbitTaskCard *card=self.cards[index];
-        CGSize source=card.placement?card.placement.view.bounds.size:CGSizeZero;
+        CGSize source=card.sourceSize;
+        if(card.placement&&card.placement.view.bounds.size.width>0&&card.placement.view.bounds.size.height>0)
+            source=card.placement.view.bounds.size;
         CGFloat aspect=source.height>0&&source.width>0?source.width/source.height:
             (self.gridPresentation?1.15:maxCardWidth/previewHeight);
         CGFloat cardWidth=MIN(maxCardWidth,previewHeight*aspect),cardHeight=MIN(previewHeight,maxCardWidth/aspect);
