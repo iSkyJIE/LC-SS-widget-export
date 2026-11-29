@@ -5,6 +5,8 @@
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
 
+static NSString *TaskStringFromCATransform3D(CATransform3D t);
+
 static id TaskObject(id object,SEL selector) {
     return [object respondsToSelector:selector]?((id(*)(id,SEL))objc_msgSend)(object,selector):nil;
 }
@@ -121,8 +123,8 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
         entry[@"frame"]=NSStringFromCGRect(layer.frame);
         entry[@"position"]=NSStringFromCGPoint(layer.position);
         entry[@"anchorPoint"]=NSStringFromCGPoint(layer.anchorPoint);
-        entry[@"transform"]=NSStringFromCATransform3D(layer.transform);
-        entry[@"sublayerTransform"]=NSStringFromCATransform3D(layer.sublayerTransform);
+        entry[@"transform"]=TaskStringFromCATransform3D(layer.transform);
+        entry[@"sublayerTransform"]=TaskStringFromCATransform3D(layer.sublayerTransform);
         entry[@"hidden"]=@(layer.hidden);
         entry[@"opacity"]=@(layer.opacity);
         entry[@"masksToBounds"]=@(layer.masksToBounds);
@@ -130,7 +132,7 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
         if(presentation) {
             entry[@"presentationBounds"]=NSStringFromCGRect(presentation.bounds);
             entry[@"presentationPosition"]=NSStringFromCGPoint(presentation.position);
-            entry[@"presentationTransform"]=NSStringFromCATransform3D(presentation.transform);
+            entry[@"presentationTransform"]=TaskStringFromCATransform3D(presentation.transform);
         }
     }
     [items addObject:entry];
