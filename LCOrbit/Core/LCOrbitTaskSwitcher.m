@@ -402,7 +402,7 @@ static UIImage *TaskIcon(NSDictionary *task) {
 @property(nonatomic) CFTimeInterval lastValidation;
 @property(nonatomic) CGFloat stride;
 @property(nonatomic) CGFloat dragStartPage;
-@property(nonatomic) NSUInteger selectedIndex, activeIndex;
+@property(nonatomic) NSUInteger selectedIndex;
 @property(nonatomic,weak) LCOrbitTaskCard *draggingCard, *reboundingCard;
 @property(nonatomic) CGFloat dragStartOffset;
 @property(nonatomic) BOOL closingTaskInPlace;
@@ -837,10 +837,9 @@ static UIWindow *OverviewWindow;
         if(card!=self.draggingCard&&card!=self.reboundingCard &&
            !CGAffineTransformEqualToTransform(card.transform,card.restingTransform))
             card.transform=card.restingTransform;
-        // The browsed page can differ from the guest that is actually running.
-        // Only Gnoix's active session owns the foreground live-surface z-order.
-        BOOL focused=card.index==self.activeIndex;
-        CGFloat z=focused?10000:(2+card.index);
+        // Preserve the native task-list stack order. Focus state must not
+        // promote a task card above the other sessions.
+        CGFloat z=2+card.index;
         if(card.layer.zPosition!=z)card.layer.zPosition=z;
         if(focused)[self.pages bringSubviewToFront:card];
         if(card.placement) {
@@ -1499,9 +1498,7 @@ static UIWindow *OverviewWindow;
     controller.dockIconSize=MIN(50,MAX(24,size));
     controller.dockBottomGap=TaskDockBottomGap();
     controller.iconProvider=provider;
-    controller.activeIndex=NSNotFound;
     for(NSUInteger index=0;index<tasks.count;index++)if([tasks[index][@"active"] boolValue]){
-        controller.activeIndex=index;
         controller.selectedIndex=index;
         break;
     }
