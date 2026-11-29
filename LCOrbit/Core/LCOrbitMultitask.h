@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+@class UIImage;
 
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *const LCOrbitMultitaskLaunchFailedNotification;
@@ -25,6 +26,7 @@ FOUNDATION_EXPORT NSString *const LCOrbitMultitaskConfigurationChangedNotificati
 // Immutable exact-task handles. Tokens prevent old cards from targeting a restarted task.
 + (NSArray<NSDictionary *> *)runningTasks;
 + (NSArray<NSDictionary *> *)runningTasksForApps:(NSArray<NSDictionary *> *)apps;
++ (nullable UIImage *)nativePreviewForTask:(NSDictionary *)task;
 + (BOOL)activateTask:(NSDictionary *)task error:(NSError * _Nullable * _Nullable)error;
 + (BOOL)closeTask:(NSDictionary *)task error:(NSError * _Nullable * _Nullable)error;
 + (BOOL)closeTaskFromOverview:(NSDictionary *)task error:(NSError * _Nullable * _Nullable)error;

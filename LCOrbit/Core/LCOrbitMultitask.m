@@ -1,7 +1,11 @@
 #import "LCOrbitMultitask.h"
 #import "LCOrbitHost.h"
 #import "LCOrbitStorage.h"
+#import "LCOrbitLog.h"
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
 #import <objc/runtime.h>
 #import <stdlib.h>
 #import <string.h>
@@ -68,6 +72,92 @@ static id GnoixValue(id bridge,NSString *key) {
     if(!bridge || !key.length) return nil;
     @try { return [bridge valueForKey:key]; }
     @catch(__unused NSException *exception) { return nil; }
+}
+static id GnoixReadObject(id object,NSString *key) {
+    if(!object||!key.length)return nil;
+    if([object isKindOfClass:NSDictionary.class])return object[key];
+    @try { id value=[object valueForKey:key];if(value)return value; }
+    @catch(__unused NSException *exception) {}
+    SEL selector=NSSelectorFromString(key);
+    Method method=class_getInstanceMethod([object class],selector);
+    if(!method||method_getNumberOfArguments(method)!=2)return nil;
+    char returnType[8]={0};method_getReturnType(method,returnType,sizeof(returnType));
+    if(returnType[0]!='@')return nil;
+    @try { return ((id(*)(id,SEL))objc_msgSend)(object,selector); }
+    @catch(__unused NSException *exception) { return nil; }
+}
+static NSArray *GnoixSessionObjects(id bridge) {
+    for(NSString *key in @[@"runningSessions",@"sessions",@"sessionObjects",@"activeSessions",@"taskSessions"]) {
+        id value=GnoixReadObject(bridge,key);
+        if([value isKindOfClass:NSArray.class])return value;
+        if([value isKindOfClass:NSDictionary.class])return [value allValues];
+    }
+    return nil;
+}
+static BOOL GnoixSessionMatchesUUID(id session,NSString *uuid) {
+    NSArray *keys=@[@"dataUUID",@"sessionUUID",@"uuid",@"dataUuid",@"identifier",@"id"];
+    if([session isKindOfClass:NSDictionary.class]) {
+        for(NSString *key in keys)if([session[key] isKindOfClass:NSString.class]&&[session[key] isEqualToString:uuid])return YES;
+    }
+    for(NSString *key in keys) {
+        id value=GnoixReadObject(session,key);
+        if([value isKindOfClass:NSString.class]&&[value isEqualToString:uuid])return YES;
+    }
+    return NO;
+}
+static UIImage *GnoixImageValue(id value) {
+    if([value isKindOfClass:UIImage.class])return value;
+    if([value isKindOfClass:NSData.class])return [UIImage imageWithData:value];
+    if([value isKindOfClass:NSDictionary.class]) {
+        for(NSString *key in @[@"image",@"data",@"contents",@"snapshotImage"]) {
+            UIImage *image=GnoixImageValue(value[key]);if(image)return image;
+        }
+    }
+    if([value isKindOfClass:CALayer.class]) {
+        id contents=((CALayer *)value).contents;
+        if([contents isKindOfClass:UIImage.class])return contents;
+    }
+    return nil;
+}
+static BOOL GnoixPreviewProbeLogged=NO;
+static UIImage *GnoixPreviewImage(NSString *uuid) {
+    if(!uuid.length)return nil;
+    id bridge=GnoixBridge();
+    NSArray *sessions=GnoixSessionObjects(bridge);
+    id matched=nil;
+    for(id session in sessions)if(GnoixSessionMatchesUUID(session,uuid)){matched=session;break;}
+    NSMutableArray *direct=[NSMutableArray array];
+    NSArray *directNames=@[@"previewImageForSessionUUID:",@"snapshotForSessionUUID:",@"sessionPreviewForUUID:"];
+    for(NSString *name in directNames)if([bridge respondsToSelector:NSSelectorFromString(name)])[direct addObject:name];
+    if(!GnoixPreviewProbeLogged) {
+        GnoixPreviewProbeLogged=YES;
+        [LCOrbitLog appendEvent:@"gnoix-preview-probe" details:@{
+            @"bridgeClass":bridge?NSStringFromClass([bridge class]):@"none",
+            @"sessionCollection":@(sessions!=nil),@"sessionCount":@(sessions.count),
+            @"matchedSession":@(matched!=nil),
+            @"sessionClass":matched?NSStringFromClass([matched class]):@"none",
+            @"directImageSelectors":direct
+        } kind:@"runtime"];
+    }
+    if(matched) {
+        for(NSString *key in @[@"livePreviewImage",@"previewImage",@"snapshotImage",@"screenshot",@"snapshot",@"thumbnail",@"preview",@"appSnapshot",@"windowSnapshot",@"taskSnapshot",@"image",@"contents"]) {
+            UIImage *image=GnoixImageValue(GnoixReadObject(matched,key));if(image)return image;
+        }
+        UIImage *layerImage=GnoixImageValue(GnoixReadObject(matched,@"layer"));
+        if(layerImage)return layerImage;
+    }
+    for(NSString *name in direct) {
+        SEL selector=NSSelectorFromString(name);
+        Method method=class_getInstanceMethod([bridge class],selector);
+        if(!method||method_getNumberOfArguments(method)!=3)continue;
+        char returnType[8]={0};method_getReturnType(method,returnType,sizeof(returnType));
+        if(returnType[0]!='@')continue;
+        @try {
+            id value=((id(*)(id,SEL,id))objc_msgSend)(bridge,selector,uuid);
+            UIImage *image=GnoixImageValue(value);if(image)return image;
+        } @catch(__unused NSException *exception) {}
+    }
+    return nil;
 }
 static NSArray<NSString *> *GnoixRunningUUIDs(NSString **focusedUUID) {
     id bridge=GnoixBridge();
@@ -384,6 +474,8 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
             task[@"native"]=@YES;
             task[@"backend"]=@"gnoix";
             task[@"active"]=@([uuid isEqualToString:focused]);
+            UIImage *preview=GnoixPreviewImage(uuid);
+            if(preview)task[@"nativePreviewImage"]=preview;
             task[@"token"]=[NSString stringWithFormat:@"gnoix-native:%@:%@",uuid,guest[@"identity"]?:guest[@"path"]?:@""];
             [tasks addObject:task];
         }
@@ -416,6 +508,10 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
         [tasks addObject:task];
     }
     return tasks;
+}
++ (UIImage *)nativePreviewForTask:(NSDictionary *)task {
+    if(!NSThread.isMainThread||![task[@"backend"] isEqual:@"gnoix"]||![task[@"native"] boolValue])return nil;
+    return GnoixPreviewImage([task[@"uuid"] isKindOfClass:NSString.class]?task[@"uuid"]:nil);
 }
 + (NSDictionary *)currentTaskMatchingHandle:(NSDictionary *)handle {
     if(![handle isKindOfClass:NSDictionary.class] || ![handle[@"token"] isKindOfClass:NSString.class]) return nil;

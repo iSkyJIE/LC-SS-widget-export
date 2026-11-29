@@ -287,6 +287,7 @@ static UIImage *TaskIcon(NSDictionary *task) {
 @property(nonatomic,strong) UIView *touchShield;
 @property(nonatomic,strong) UIImageView *icon;
 @property(nonatomic,strong) UIImageView *centerIcon;
+@property(nonatomic,strong) UIImageView *sessionPreview;
 @property(nonatomic,strong) UIView *staticPoster;
 @property(nonatomic,strong) UILabel *name;
 @property(nonatomic,strong) LCOrbitTaskPlacement *placement;
@@ -425,7 +426,27 @@ static UIWindow *OverviewWindow;
             card.preview.backgroundColor=[UIColor colorWithWhite:.16 alpha:1];
             card.preview.layer.borderWidth=.5;
             card.preview.layer.borderColor=[UIColor.whiteColor colorWithAlphaComponent:.20].CGColor;
+            UIImage *sessionImage=[task[@"nativePreviewImage"] isKindOfClass:UIImage.class]?task[@"nativePreviewImage"]:nil;
+            BOOL previewAllowed=![task[@"backend"] isEqual:@"gnoix"]||!self.activePreviewOnly||[task[@"active"] boolValue];
             card.centerIcon=[[UIImageView alloc] initWithImage:card.icon.image];
+            card.centerIcon.accessibilityIdentifier=[@"orbit.task.center-icon." stringByAppendingString:token];
+            card.centerIcon.contentMode=UIViewContentModeScaleAspectFit;
+            card.centerIcon.tintColor=UIColor.whiteColor;
+            card.centerIcon.layer.cornerRadius=18;
+            card.centerIcon.layer.cornerCurve=kCACornerCurveContinuous;
+            card.centerIcon.clipsToBounds=YES;
+            [card.preview addSubview:card.centerIcon];
+            if(sessionImage&&previewAllowed) {
+                card.sessionPreview=[[UIImageView alloc] initWithImage:sessionImage];
+                card.sessionPreview.accessibilityIdentifier=[@"orbit.task.session-preview." stringByAppendingString:token];
+                card.sessionPreview.contentMode=UIViewContentModeScaleAspectFill;
+                card.sessionPreview.clipsToBounds=YES;
+                [card.preview insertSubview:card.sessionPreview atIndex:0];
+                card.centerIcon.hidden=YES;
+                card.accessibilityHint=[task[@"active"] boolValue]?@"当前任务画面预览，轻点返回此 App":@"任务画面预览，轻点切换到此 App";
+            } else {
+                card.accessibilityHint=@"暂无可用画面，轻点切换到此原生自适应窗口";
+            }
             card.centerIcon.accessibilityIdentifier=[@"orbit.task.center-icon." stringByAppendingString:token];
             card.centerIcon.contentMode=UIViewContentModeScaleAspectFit;
             card.centerIcon.tintColor=UIColor.whiteColor;
@@ -610,6 +631,7 @@ static UIWindow *OverviewWindow;
         card.bounds=CGRectMake(0,0,cardWidth,cardHeight+34);
         card.center=CGPointMake(centerX+(index/self.cardsPerPage)*self.stride,centerY);
         card.preview.frame=CGRectMake(0,34,cardWidth,cardHeight);card.touchShield.frame=card.preview.frame;
+        card.sessionPreview.frame=card.preview.bounds;
         [card.preview viewWithTag:12].frame=CGRectMake((cardWidth-54)/2,(cardHeight-54)/2,54,54);
         if(card.centerIcon && !card.staticPoster) {
             CGFloat iconSize=MIN(94,MAX(44,MIN(cardWidth,cardHeight)*.30));
@@ -1220,6 +1242,28 @@ static UIWindow *OverviewWindow;
     for(LCOrbitTaskPlacement *placement in self.placements) {
         if(TaskUsesPiP(placement.controller)||placement.view.superview!=placement.parent){[LCOrbitTaskSwitcher dismiss];return;}
         [placement suppressLayerInput];
+    }
+    if(native) {
+        for(LCOrbitTaskCard *card in self.cards) {
+            NSDictionary *task=self.tasks[card.index];
+            if(![task[@"backend"] isEqual:@"gnoix"])continue;
+            BOOL allowed=!self.activePreviewOnly||[task[@"active"] boolValue];
+            UIImage *image=allowed?[LCOrbitMultitask nativePreviewForTask:task]:nil;
+            if(image) {
+                if(!card.sessionPreview) {
+                    card.sessionPreview=[[UIImageView alloc] initWithImage:image];
+                    card.sessionPreview.contentMode=UIViewContentModeScaleAspectFill;
+                    card.sessionPreview.clipsToBounds=YES;
+                    [card.preview insertSubview:card.sessionPreview atIndex:0];
+                } else card.sessionPreview.image=image;
+                card.sessionPreview.frame=card.preview.bounds;
+                card.sessionPreview.hidden=NO;
+                card.centerIcon.hidden=YES;
+            } else {
+                card.sessionPreview.hidden=YES;
+                card.centerIcon.hidden=NO;
+            }
+        }
     }
 }
 - (void)stopAndRestore {
