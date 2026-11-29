@@ -29,9 +29,11 @@ static BOOL LCOrbitIsLCSwitcherHostProcess(void) {
     // Gnoix loads its host UI through LiveProcess.appex. In that process,
     // NSBundle.mainBundle identifies the extension, while lcMainBundle is
     // the actual Gnoix/LiveContainer host application.
-    NSBundle *lcMainBundle=[self callHostSelector:@"lcMainBundle"];
+    SEL mainBundleSelector=NSSelectorFromString(@"lcMainBundle");
+    id lcMainBundle=[NSUserDefaults respondsToSelector:mainBundleSelector]?
+        ((id(*)(id,SEL))objc_msgSend)(NSUserDefaults.class,mainBundleSelector):nil;
     NSString *lcMainID=[lcMainBundle isKindOfClass:NSBundle.class]?
-        lcMainBundle.bundleIdentifier:nil;
+        [lcMainBundle bundleIdentifier]:nil;
     if(lcMainID.length && [hostID isEqualToString:lcMainID]) return YES;
 
     // Classic host process fallback (not an extension).
@@ -42,6 +44,7 @@ static BOOL LCOrbitIsLCSwitcherHostProcess(void) {
 }
 
 @implementation LCOrbitHost
++ (BOOL)isLCSwitcherHostProcess { return LCOrbitIsLCSwitcherHostProcess(); }
 + (id)callHostSelector:(NSString *)name {
     SEL sel=NSSelectorFromString(name);
     if(![NSUserDefaults respondsToSelector:sel]) return nil;
@@ -66,8 +69,9 @@ static BOOL LCOrbitIsLCSwitcherHostProcess(void) {
     return nil;
 }
 + (BOOL)isHostUI {
-    // A Guest has guestAppInfo even when its bundle lives in the shared App
-    // Group, so its absence is the only reliable "we are the LC host" signal.
+    // Verified LCSwitcher host identity takes precedence for Gnoix host UI in LiveProcess.appex.
+    if(LCOrbitIsLCSwitcherHostProcess()) return YES;
+    // A Guest has guestAppInfo even when its bundle lives in the shared App Group.
     if([self guestInfo]) return NO;
     NSBundle *hostBundle=[self callHostSelector:@"lcMainBundle"];
     if([hostBundle isKindOfClass:NSBundle.class] &&
