@@ -2262,7 +2262,7 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
     if(!isfinite(sceneBounds.origin.x) || !isfinite(sceneBounds.origin.y) ||
        !isfinite(sceneBounds.size.width) || !isfinite(sceneBounds.size.height) ||
        sceneBounds.size.width<=0 || sceneBounds.size.height<=0) return;
-    if([LCOrbitHost isSideStore] || [LCOrbitHost isLiveProcess]) return;
+    if([LCOrbitHost isSideStore] || ([LCOrbitHost isLiveProcess] && !FMHostUI())) return;
     if(self.window && self.window.windowScene != scene) [self detachFromScene];
     FMStyleScene=scene;
     [self observeAppearanceInScene:scene];
