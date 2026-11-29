@@ -97,6 +97,10 @@ assert 'gesture.enabled=NO;' in suppress
 assert 'gesture.enabled=[[self.guestGestures objectForKey:gesture] boolValue];' in source
 assert 'BOOL preserveNativeOrder=self.activePreviewOnly && [self.tasks[card.index][@"backend"] isEqual:@"gnoix"];' in source
 assert 'if(!preserveNativeOrder && card.placement.view.layer.zPosition!=z)' in source
+assert 'if(!(native&&activePreviewOnly)) {' in source
+selection = source.split('if(!(native&&activePreviewOnly)) {', 1)[1].split('CurrentOverview=controller;', 1)[0]
+assert 'controller.selectedIndex=index;' in selection
+assert 'if(focusToken)' in selection
 print("Gnoix native card z-order and guest gesture isolation: PASS")
 
 # Host-owned icon posters must animate with the overview, otherwise a
