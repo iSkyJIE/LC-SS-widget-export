@@ -512,6 +512,11 @@ static UIImage *TaskIcon(NSDictionary *task) {
 @property(nonatomic) CGAffineTransform restingTransform;
 @end
 
+static NSString *TaskStringFromCATransform3D(CATransform3D t) {
+    return [NSString stringWithFormat:@"[%g,%g,%g,%g;%g,%g,%g,%g;%g,%g,%g,%g;%g,%g,%g,%g]",
+        t.m11,t.m12,t.m13,t.m14,t.m21,t.m22,t.m23,t.m24,
+        t.m31,t.m32,t.m33,t.m34,t.m41,t.m42,t.m43,t.m44];
+}
 static NSUInteger TaskLivePreviewProbeCount=0;
 static CFTimeInterval TaskLivePreviewProbeLastAt=0;
 static void TaskAppendLivePreviewProbe(LCOrbitTaskCard *card,NSDictionary *task,UIScrollView *pages,BOOL activeOnly) {
@@ -535,7 +540,7 @@ static void TaskAppendLivePreviewProbe(LCOrbitTaskCard *card,NSDictionary *task,
         @"placementTransform":NSStringFromCGAffineTransform(placement.view.transform),
         @"placementLayerBounds":NSStringFromCGRect(placement.view.layer.bounds),
         @"placementLayerPosition":NSStringFromCGPoint(placement.view.layer.position),
-        @"placementLayerTransform":NSStringFromCATransform3D(placement.view.layer.transform),
+        @"placementLayerTransform":TaskStringFromCATransform3D(placement.view.layer.transform),
         @"placementInteractionEnabled":@(placement.view.userInteractionEnabled),
         @"contentClass":NSStringFromClass(placement.contentView.class)?:@"",
         @"contentFrame":NSStringFromCGRect(placement.contentView.frame),
@@ -563,7 +568,7 @@ static void TaskAppendLivePreviewProbe(LCOrbitTaskCard *card,NSDictionary *task,
     if(presentation) {
         details[@"presentationBounds"]=NSStringFromCGRect(presentation.bounds);
         details[@"presentationPosition"]=NSStringFromCGPoint(presentation.position);
-        details[@"presentationTransform"]=NSStringFromCATransform3D(presentation.transform);
+        details[@"presentationTransform"]=TaskStringFromCATransform3D(presentation.transform);
     }
     NSMutableArray *scrolls=[NSMutableArray array],*gestures=[NSMutableArray array];
     NSMutableArray<UIView *> *pending=[NSMutableArray arrayWithObject:placement.view];
