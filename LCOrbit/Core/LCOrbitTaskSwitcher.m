@@ -51,6 +51,20 @@ static UIView *TaskFirstResponder(UIView *view) {
     for(UIView *child in view.subviews) { UIView *responder=TaskFirstResponder(child);if(responder)return responder; }
     return nil;
 }
+static CGRect TaskConvertRectBetweenViews(UIView *source,CGRect rect,UIView *destination) {
+    UIWindow *sourceWindow=source.window;
+    UIWindow *destinationWindow=destination.window;
+    if(!source||!destination||!sourceWindow||!destinationWindow||
+       sourceWindow.windowScene!=destinationWindow.windowScene)return CGRectNull;
+    if(sourceWindow==destinationWindow)
+        return [destination convertRect:rect fromView:source];
+    // UIView conversion is only defined inside one UIWindow. Convert through
+    // UIWindow's screen/window coordinate bridge for Gnoix's separate overlay.
+    CGRect sourceWindowRect=[source convertRect:rect toView:nil];
+    CGRect destinationWindowRect=[destinationWindow convertRect:sourceWindowRect fromWindow:sourceWindow];
+    return [destination convertRect:destinationWindowRect fromView:nil];
+}
+
 static BOOL SameGuest(NSDictionary *app,NSDictionary *task) {
     return [app[@"path"] isEqual:task[@"path"]]&&[app[@"uuid"] isEqual:task[@"uuid"]]&&[app[@"folder"] isEqual:task[@"folder"]];
 }
@@ -669,7 +683,8 @@ static UIWindow *OverviewWindow;
         }
         LCOrbitTaskPlacement *placement=card.placement;
         if(!placement)continue;
-        CGRect frame=[card.preview convertRect:card.preview.bounds toView:placement.parent];
+        CGRect frame=TaskConvertRectBetweenViews(card.preview,card.preview.bounds,placement.parent);
+        if(CGRectIsNull(frame)||CGRectIsEmpty(frame))continue;
         CGSize source=placement.view.bounds.size;
         if(source.width<=0||source.height<=0||CGRectIsEmpty(frame))continue;
         CGFloat sx=frame.size.width/source.width,sy=frame.size.height/source.height;
@@ -713,7 +728,8 @@ static UIWindow *OverviewWindow;
         if(card!=self.draggingCard&&card!=self.reboundingCard &&
            !CGAffineTransformEqualToTransform(card.transform,card.restingTransform))
             card.transform=card.restingTransform;
-        CGFloat z=2+card.index;
+        CGFloat z=card.index==self.selectedIndex?10000:(2+card.index);
+        if(card.layer.zPosition!=z)card.layer.zPosition=z;
         if(card.placement && card.placement.view.layer.zPosition!=z)
             card.placement.view.layer.zPosition=z;
         if(card.staticPoster && card.staticPoster.layer.zPosition!=z)
@@ -818,7 +834,9 @@ static UIWindow *OverviewWindow;
 }
 - (CGRect)expandedFrameForCard:(LCOrbitTaskCard *)card {
     LCOrbitTaskPlacement *placement=card.placement;
-    return placement?[self.view convertRect:placement.originalFrame fromView:placement.parent]:self.view.bounds;
+    if(!placement)return self.view.bounds;
+    CGRect frame=TaskConvertRectBetweenViews(placement.parent,placement.originalFrame,self.view);
+    return CGRectIsNull(frame)||CGRectIsEmpty(frame)?self.view.bounds:frame;
 }
 - (void)runTransitionWithDuration:(NSTimeInterval)duration damping:(CGFloat)damping velocity:(CGFloat)velocity
                       animations:(void (^)(void))animations completion:(void (^)(void))completion {
