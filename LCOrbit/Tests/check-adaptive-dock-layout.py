@@ -98,7 +98,8 @@ assert 'controller.selectedIndex=index;' in selection
 assert 'if(focusToken)' in selection
 assert 'CGSize source=card.sourceSize;' in source
 assert 'TaskGeometryViewForController(sourceController).bounds.size' in source
-assert '(!activePreviewOnly||[task[@"active"] boolValue])' in source
+# Gnoix cards remain in the native placement pipeline regardless of active-only mode.
+assert 'BOOL eligible=gnoix ? (window!=nil) :' in source
 assert '(!activePreviewOnly || window==liveWindow)' in source
 print("Active-only preview preserves normal task layout and selection: PASS")
 
