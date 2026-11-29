@@ -102,6 +102,15 @@ assert '(!activePreviewOnly||[task[@"active"] boolValue])' in source
 assert '(!activePreviewOnly || window==liveWindow)' in source
 print("Active-only preview preserves normal task layout and selection: PASS")
 
+# Gnoix active-only must retain every native floating-card placement. The
+# inactive task's hosted scene is hidden behind an icon overlay, then restored.
+assert 'BOOL eligible=gnoix ? (window!=nil) :' in source
+assert 'placement.contentView.hidden=YES;' in source
+assert 'placement.inactivePreviewOverlay=overlay;' in source
+assert 'self.contentView.hidden=self.contentHidden;' in source
+assert 'BOOL eligible=gnoix ? (window&&(!activePreviewOnly||[task[@"active"] boolValue])) :' not in source
+print("Gnoix native card retention with inactive static content: PASS")
+
 # Host-owned icon posters must animate with the overview, otherwise a
 # plain pages.alpha dismissal leaves static cards visible on top of the app.
 assert "TaskFadeInLayer(other.staticPoster.layer,.045*step);" in source
