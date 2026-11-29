@@ -44,6 +44,7 @@ python3 "$ROOT/LCOrbit/Tests/check-guest-uikit-diagnostics.py"
 sh "$ROOT/LCOrbit/Tests/run-multitask-menu-tests.sh"
 sh "$ROOT/LCOrbit/Tests/run-host-settings-tests.sh"
 python3 "$ROOT/LCOrbit/Tests/check-host-gestures.py"
+python3 "$ROOT/LCOrbit/Tests/check-lcswitcher-host-bridge.py"
 mkdir -p "$(dirname "$OUT")"
 xcrun clang "$BUILD_COMMIT_FLAG" -arch arm64 -isysroot "$SDK" -miphoneos-version-min=16.0 -fobjc-arc -O2 \
     -dynamiclib -framework Foundation -framework UIKit -framework QuartzCore \
