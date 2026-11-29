@@ -786,8 +786,12 @@ static UIWindow *OverviewWindow;
                     @"cardLayerZ":@(taskCard.layer.zPosition),
                     @"liveLayerZ":@(taskPlacement.view.layer.zPosition),
                     @"liveWindowLevel":@(taskPlacement.view.window.windowLevel),
+                    @"liveWindowAddress":[NSString stringWithFormat:@"%p",taskPlacement.view.window],
                     @"parentClass":NSStringFromClass(taskParent.class)?:@"",
-                    @"parentSubviewIndex":@(siblingIndex)
+                    @"parentAddress":[NSString stringWithFormat:@"%p",taskParent],
+                    @"parentSubviewIndex":@(siblingIndex),
+                    @"frame":NSStringFromCGRect(taskPlacement.view.frame),
+                    @"transform":NSStringFromCGAffineTransform(taskPlacement.view.transform)
                 }];
             }
             TaskPlacementProbeLogged=TaskAppendPlacementProbe(@"gnoix-overview-placement",@{
