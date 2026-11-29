@@ -143,9 +143,14 @@ static BOOL GnoixSessionMatchesUUID(id session,NSString *uuid) {
     }
     return NO;
 }
-static UIImage *GnoixImageValue(id value) {
-    if([value isKindOfClass:UIImage.class])return value;
-    if([value isKindOfClass:NSData.class])return [UIImage imageWithData:value];
+static id GnoixImageValue(id value) {
+    Class imageClass=NSClassFromString(@"UIImage");
+    if(imageClass&&[value isKindOfClass:imageClass])return value;
+    if([value isKindOfClass:NSData.class]) {
+        SEL imageWithData=NSSelectorFromString(@"imageWithData:");
+        return [imageClass respondsToSelector:imageWithData]?
+            ((id(*)(id,SEL,id))objc_msgSend)(imageClass,imageWithData,value):nil;
+    }
     if([value isKindOfClass:NSDictionary.class]) {
         for(NSString *key in @[@"image",@"data",@"contents",@"snapshotImage"]) {
             UIImage *image=GnoixImageValue(value[key]);if(image)return image;
@@ -153,12 +158,12 @@ static UIImage *GnoixImageValue(id value) {
     }
     if([value isKindOfClass:CALayer.class]) {
         id contents=((CALayer *)value).contents;
-        if([contents isKindOfClass:UIImage.class])return contents;
+        if(imageClass&&[contents isKindOfClass:imageClass])return contents;
     }
     return nil;
 }
 static BOOL GnoixPreviewProbeLogged=NO;
-static UIImage *GnoixPreviewImage(NSString *uuid) {
+static id GnoixPreviewImage(NSString *uuid) {
     if(!uuid.length)return nil;
     id bridge=GnoixBridge();
     NSArray *sessions=nil;
@@ -548,7 +553,7 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     }
     return tasks;
 }
-+ (UIImage *)nativePreviewForTask:(NSDictionary *)task {
++ (id)nativePreviewForTask:(NSDictionary *)task {
     if(!NSThread.isMainThread||![task[@"backend"] isEqual:@"gnoix"]||![task[@"native"] boolValue])return nil;
     return GnoixPreviewImage([task[@"uuid"] isKindOfClass:NSString.class]?task[@"uuid"]:nil);
 }
