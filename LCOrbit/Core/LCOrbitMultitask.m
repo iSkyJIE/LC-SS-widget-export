@@ -311,17 +311,62 @@ static id GnoixPreviewImage(NSString *uuid) {
     }
     return nil;
 }
+static NSString *GnoixSessionUUIDValue(id value) {
+    if([value isKindOfClass:NSString.class] && [value length])return value;
+    if([value isKindOfClass:NSUUID.class])return [value UUIDString];
+    for(NSString *key in @[@"dataUUID",@"sessionUUID",@"uuid",@"dataUuid",@"identifier",@"id"]) {
+        id candidate=GnoixReadObject(value,key);
+        if([candidate isKindOfClass:NSString.class] && [candidate length])return candidate;
+        if([candidate isKindOfClass:NSUUID.class])return [candidate UUIDString];
+    }
+    return nil;
+}
+static BOOL GnoixSessionSourceProbeLogged=NO;
 static NSArray<NSString *> *GnoixRunningUUIDs(NSString **focusedUUID) {
     id bridge=GnoixBridge();
+    // Support both the UUID-array API and the confirmed runningSessions API.
     id raw=GnoixValue(bridge,@"runningSessionUUIDs");
-    if(focusedUUID) {
-        id focused=GnoixValue(bridge,@"focusedSessionUUID");
-        *focusedUUID=[focused isKindOfClass:NSString.class]?focused:nil;
+    NSString *source=@"runningSessionUUIDs";
+    if(!raw) { raw=GnoixReadObject(bridge,@"runningSessions");source=@"runningSessions"; }
+    id focused=GnoixValue(bridge,@"focusedSessionUUID");
+    if(!focused)focused=GnoixReadObject(bridge,@"focusedSession");
+    NSString *focusedValue=GnoixSessionUUIDValue(focused);
+    if(focusedUUID)*focusedUUID=focusedValue;
+    NSArray *items=nil;
+    if([raw isKindOfClass:NSArray.class])items=raw;
+    else if([raw isKindOfClass:NSSet.class])items=[raw allObjects];
+    else if([raw isKindOfClass:NSOrderedSet.class])items=[raw array];
+    else if([raw isKindOfClass:NSDictionary.class])items=[raw allValues];
+    NSMutableOrderedSet<NSString *> *valid=[NSMutableOrderedSet orderedSet];
+    if([raw isKindOfClass:NSDictionary.class]) {
+        for(id key in [raw allKeys]) {
+            NSString *uuid=GnoixSessionUUIDValue(key);
+            if(uuid)[valid addObject:uuid];
+        }
     }
-    if(![raw isKindOfClass:NSArray.class]) return @[];
-    NSMutableArray *valid=[NSMutableArray array];
-    for(id value in raw) if([value isKindOfClass:NSString.class] && [value length]) [valid addObject:value];
-    return [valid copy];
+    for(id item in items) {
+        NSString *uuid=GnoixSessionUUIDValue(item);
+        if(uuid)[valid addObject:uuid];
+    }
+    if(!GnoixSessionSourceProbeLogged) {
+        GnoixSessionSourceProbeLogged=YES;
+        NSDictionary *probe=@{
+            @"source":source,
+            @"bridgeClass":bridge?NSStringFromClass([bridge class]):@"none",
+            @"collectionClass":raw?NSStringFromClass([raw class]):@"none",
+            @"collectionCount":@(items.count?:([raw isKindOfClass:NSDictionary.class]?[raw count]:0)),
+            @"uuidCount":@(valid.count),
+            @"focusedClass":focused?NSStringFromClass([focused class]):@"none",
+            @"focusedUUIDAvailable":@(focusedValue.length>0),
+            @"bridgeRuntimeMembers":GnoixRuntimeMemberNames(bridge?[bridge class]:Nil)
+        };
+        Class logger=NSClassFromString(@"LCOrbitLog");
+        SEL append=NSSelectorFromString(@"appendEvent:details:kind:");
+        if([logger respondsToSelector:append])
+            ((void(*)(id,SEL,id,id,id))objc_msgSend)(logger,append,@"gnoix-session-source-probe",probe,@"runtime");
+        else NSLog(@"[LCFloatingMenu] Gnoix session source probe: %@",probe);
+    }
+    return valid.array;
 }
 static NSUserDefaults *SharedDefaults(void) {
     // Match LiveContainer's LCUtils.appGroupUserDefault behavior: use the
