@@ -87,23 +87,20 @@ assert "for(NSDictionary *task in CurrentOverview.tasks)" in presenting
 assert 'task[@"window"]==window||task[@"gnoixPreviewController"]==window' in presenting
 print("Active-only preview option and static-icon ownership: PASS")
 
-# Gnoix native task cards keep their host-owned z-order. The guest scene
-# and its descendants must not consume card-drag / pinch gestures while the
-# overview is active; every recognizer is restored when the overview closes.
-assert 'NSMapTable<UIGestureRecognizer *,NSNumber *> *guestGestures;' in source
-assert '[self suppressGuestGestures];' in source
-suppress = source.split('- (void)suppressGuestGestures {', 1)[1].split('- (void)restore {', 1)[0]
-assert 'gesture.enabled=NO;' in suppress
-assert '[className containsString:@"UIDropShadowView"]' in suppress
-assert '[className containsString:@"GnoixPassthroughOverlayWindow"]' in suppress
-assert 'gesture.enabled=[[self.guestGestures objectForKey:gesture] boolValue];' in source
-assert 'BOOL preserveNativeOrder=self.activePreviewOnly && [self.tasks[card.index][@"backend"] isEqual:@"gnoix"];' in source
-assert 'if(!preserveNativeOrder && card.placement.view.layer.zPosition!=z)' in source
-assert 'if(!(native&&activePreviewOnly)) {' in source
-selection = source.split('if(!(native&&activePreviewOnly)) {', 1)[1].split('CurrentOverview=controller;', 1)[0]
+# Preview-only mode must preserve the same presentation, selection and
+# z-order rules as the normal mode; it changes only which task gets a live view.
+assert 'controller.gridPresentation=([LCOrbitMultitask taskSwitcherPresentation]==1);' in source
+assert 'if(card.placement.view.layer.zPosition!=z)' in source
+assert 'preserveNativeOrder' not in source
+assert 'if(!(native&&activePreviewOnly)) {' not in source
+selection = source.split('controller.gridPresentation=([LCOrbitMultitask taskSwitcherPresentation]==1);', 1)[1].split('CurrentOverview=controller;', 1)[0]
 assert 'controller.selectedIndex=index;' in selection
 assert 'if(focusToken)' in selection
-print("Gnoix native card z-order and guest gesture isolation: PASS")
+assert 'CGSize source=card.sourceSize;' in source
+assert 'TaskGeometryViewForController(sourceController).bounds.size' in source
+assert '(!activePreviewOnly||[task[@"active"] boolValue])' in source
+assert '(!activePreviewOnly || window==liveWindow)' in source
+print("Active-only preview preserves normal task layout and selection: PASS")
 
 # Host-owned icon posters must animate with the overview, otherwise a
 # plain pages.alpha dismissal leaves static cards visible on top of the app.
