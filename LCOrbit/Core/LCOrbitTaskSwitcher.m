@@ -841,7 +841,6 @@ static UIWindow *OverviewWindow;
         // promote a task card above the other sessions.
         CGFloat z=2+card.index;
         if(card.layer.zPosition!=z)card.layer.zPosition=z;
-        if(focused)[self.pages bringSubviewToFront:card];
         if(card.placement) {
             // For Gnoix this is the actual floating-card ancestor in its
             // passthrough window, not merely the nested scene controller view.
