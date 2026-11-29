@@ -12,18 +12,33 @@ static NSString *LCOrbitSwitcherHostBundleIdentifier(void) {
 }
 
 static BOOL LCOrbitIsLCSwitcherHostProcess(void) {
-    // The upstream API explicitly rejects guest processes and extension processes.
     Class switcher=NSClassFromString(@"LCSwitcher");
     SEL guestSelector=NSSelectorFromString(@"isContainerGuestRunning");
     if(!switcher || ![switcher respondsToSelector:guestSelector]) return NO;
-    if(((BOOL(*)(id,SEL))objc_msgSend)(switcher,guestSelector)) return NO;
 
-    // Do not mistake LiveProcess/.appex for the host just because guest detection is false.
-    NSString *bundlePath=NSBundle.mainBundle.bundlePath ?: @"";
-    if([bundlePath hasSuffix:@".appex"]) return NO;
+    // Upstream returns NO for both the host AND .appex extension processes.
+    // Therefore this API alone is not a host/guest discriminator.
+    if(((BOOL(*)(id,SEL))objc_msgSend)(switcher,guestSelector)) return NO;
+    if([NSUserDefaults respondsToSelector:NSSelectorFromString(@"guestAppInfo")] &&
+       ((id(*)(id,SEL))objc_msgSend)(NSUserDefaults.class,
+           NSSelectorFromString(@"guestAppInfo"))) return NO;
+
     NSString *hostID=LCOrbitSwitcherHostBundleIdentifier();
+    if(!hostID.length) return NO;
+
+    // Gnoix loads its host UI through LiveProcess.appex. In that process,
+    // NSBundle.mainBundle identifies the extension, while lcMainBundle is
+    // the actual Gnoix/LiveContainer host application.
+    NSBundle *lcMainBundle=[self callHostSelector:@"lcMainBundle"];
+    NSString *lcMainID=[lcMainBundle isKindOfClass:NSBundle.class]?
+        lcMainBundle.bundleIdentifier:nil;
+    if(lcMainID.length && [hostID isEqualToString:lcMainID]) return YES;
+
+    // Classic host process fallback (not an extension).
+    NSString *bundlePath=NSBundle.mainBundle.bundlePath ?: @"";
     NSString *processID=NSBundle.mainBundle.bundleIdentifier;
-    return hostID.length && processID.length && [hostID isEqualToString:processID];
+    return ![bundlePath hasSuffix:@".appex"] &&
+        hostID.length && processID.length && [hostID isEqualToString:processID];
 }
 
 @implementation LCOrbitHost
@@ -68,9 +83,10 @@ static BOOL LCOrbitIsLCSwitcherHostProcess(void) {
         }
     }
 
-    // LCSwitcher is the authoritative fallback for Gnoix/LiveContainer host identity.
-    // This lets our own UI start in the host process without installing upstream UI.
-    return LCOrbitIsLCSwitcherHostProcess();
+    // LCSwitcher is checked before the generic extension/guest fallback because
+    // Gnoix's host UI may execute inside LiveProcess.appex.
+    if(LCOrbitIsLCSwitcherHostProcess()) return YES;
+    return NO;
 }
 + (BOOL)isSupportedGuest {
     if(![self activeScene] || ![self guestInfo]) return NO;
