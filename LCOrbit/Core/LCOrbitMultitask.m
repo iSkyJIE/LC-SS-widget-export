@@ -453,9 +453,53 @@ static NSArray *GnoixSceneRenderInventory(NSString *targetUUID) {
     }
     return inventory;
 }
+static BOOL GnoixLayerContainsRemoteHost(CALayer *layer) {
+    if(!layer)return NO;
+    Class host=NSClassFromString(@"CALayerHost");
+    if(host&&[layer isKindOfClass:host])return YES;
+    for(CALayer *child in layer.sublayers)if(GnoixLayerContainsRemoteHost(child))return YES;
+    return NO;
+}
+static UIViewController *GnoixFindPreviewControllerInTree(UIViewController *controller,NSString *uuid,NSUInteger *budget) {
+    if(!controller||!*budget||!uuid.length)return nil;
+    (*budget)--;
+    NSString *className=NSStringFromClass([controller class])?:@"";
+    if([className containsString:@"LCMultitaskSceneViewController"]) {
+        id rawUUID=GnoixSafeProperty(controller,@"dataUUID");
+        NSString *candidate=[rawUUID isKindOfClass:NSString.class]?rawUUID:
+            ([rawUUID respondsToSelector:@selector(UUIDString)]?[rawUUID UUIDString]:nil);
+        UIView *content=GnoixSafeProperty(controller,@"contentView");
+        UIView *root=controller.isViewLoaded?controller.view:nil;
+        if([candidate caseInsensitiveCompare:uuid]==NSOrderedSame &&
+           [content isKindOfClass:UIView.class] && content.window && !CGRectIsEmpty(content.bounds) &&
+           root.window && !CGRectIsEmpty(root.bounds) && GnoixLayerContainsRemoteHost(content.layer))
+            return controller;
+    }
+    for(UIViewController *child in controller.childViewControllers) {
+        UIViewController *match=GnoixFindPreviewControllerInTree(child,uuid,budget);
+        if(match)return match;
+    }
+    UIViewController *presented=controller.presentedViewController;
+    if(presented)return GnoixFindPreviewControllerInTree(presented,uuid,budget);
+    return nil;
+}
+static UIViewController *GnoixFindPreviewController(NSString *uuid) {
+    if(!NSThread.isMainThread||!uuid.length)return nil;
+    for(UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if(![scene isKindOfClass:UIWindowScene.class])continue;
+        for(UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if(window.hidden||window.alpha<=.01||!window.rootViewController)continue;
+            NSUInteger budget=120;
+            UIViewController *match=GnoixFindPreviewControllerInTree(window.rootViewController,uuid,&budget);
+            if(match)return match;
+        }
+    }
+    return nil;
+}
 
 #else
 static NSArray *GnoixSceneRenderInventory(NSString *targetUUID) { return @[]; }
+static UIViewController *GnoixFindPreviewController(NSString *uuid) { return nil; }
 #endif
 
 static BOOL GnoixAppendProbeEvent(NSString *event,NSDictionary *details) {
@@ -899,7 +943,9 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
             task[@"backend"]=@"gnoix";
             task[@"active"]=@([uuid isEqualToString:focused]);
             matchedGuestCount++;
-            id preview=[uuid isEqualToString:running.firstObject] ? firstRunningPreview : GnoixPreviewImage(uuid);
+            UIViewController *liveController=GnoixFindPreviewController(uuid);
+            if(liveController)task[@"gnoixPreviewController"]=liveController;
+            id preview=[uuid isEqualToString:running.firstObject]?firstRunningPreview:GnoixPreviewImage(uuid);
             if(preview)task[@"nativePreviewImage"]=preview;
             task[@"token"]=[NSString stringWithFormat:@"gnoix-native:%@:%@",uuid,guest[@"identity"]?:guest[@"path"]?:@""];
             [tasks addObject:task];
@@ -912,6 +958,8 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
                 @"matchedGuestCount":@(matchedGuestCount),
                 @"taskCount":@(tasks.count),
                 @"previewResolvedForFirstRunningSession":@(firstRunningPreview!=nil),
+                @"liveSceneControllerMatched":@(tasks.count>0 &&
+                    [tasks.firstObject[@"gnoixPreviewController"] isKindOfClass:UIViewController.class]),
                 @"activeUUIDAvailable":@(focused.length>0),
                 @"hostBundleIdentifier":NSBundle.mainBundle.bundleIdentifier?:@""
             });
