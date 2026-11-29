@@ -470,7 +470,7 @@ static UIViewController *GnoixFindPreviewControllerInTree(UIViewController *cont
             ([rawUUID respondsToSelector:@selector(UUIDString)]?[rawUUID UUIDString]:nil);
         UIView *content=GnoixSafeProperty(controller,@"contentView");
         UIView *root=controller.isViewLoaded?controller.view:nil;
-        if([candidate caseInsensitiveCompare:uuid]==NSOrderedSame &&
+        if(candidate.length && [candidate caseInsensitiveCompare:uuid]==NSOrderedSame &&
            [content isKindOfClass:UIView.class] && content.window && !CGRectIsEmpty(content.bounds) &&
            root.window && !CGRectIsEmpty(root.bounds) && GnoixLayerContainsRemoteHost(content.layer))
             return controller;
