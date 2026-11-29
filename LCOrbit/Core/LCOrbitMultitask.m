@@ -300,7 +300,7 @@ static id GnoixTryImageGetters(id object,NSArray<NSString *> *members,NSUInteger
     return nil;
 }
 
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_IPHONE
 static void GnoixAppendLayerInventory(CALayer *layer,NSString *path,NSMutableArray *items,NSUInteger *budget,NSUInteger depth) {
     if(!layer||!*budget||depth>10)return;
     (*budget)--;
@@ -499,7 +499,7 @@ static UIViewController *GnoixFindPreviewController(NSString *uuid) {
 
 #else
 static NSArray *GnoixSceneRenderInventory(NSString *targetUUID) { return @[]; }
-static UIViewController *GnoixFindPreviewController(NSString *uuid) { return nil; }
+static id GnoixFindPreviewController(NSString *uuid) { return nil; }
 #endif
 
 static BOOL GnoixAppendProbeEvent(NSString *event,NSDictionary *details) {
@@ -943,7 +943,7 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
             task[@"backend"]=@"gnoix";
             task[@"active"]=@([uuid isEqualToString:focused]);
             matchedGuestCount++;
-            UIViewController *liveController=GnoixFindPreviewController(uuid);
+            id liveController=GnoixFindPreviewController(uuid);
             if(liveController)task[@"gnoixPreviewController"]=liveController;
             id preview=[uuid isEqualToString:running.firstObject]?firstRunningPreview:GnoixPreviewImage(uuid);
             if(preview)task[@"nativePreviewImage"]=preview;
@@ -959,7 +959,7 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
                 @"taskCount":@(tasks.count),
                 @"previewResolvedForFirstRunningSession":@(firstRunningPreview!=nil),
                 @"liveSceneControllerMatched":@(tasks.count>0 &&
-                    [tasks.firstObject[@"gnoixPreviewController"] isKindOfClass:UIViewController.class]),
+                    tasks.firstObject[@"gnoixPreviewController"]!=nil),
                 @"activeUUIDAvailable":@(focused.length>0),
                 @"hostBundleIdentifier":NSBundle.mainBundle.bundleIdentifier?:@""
             });
