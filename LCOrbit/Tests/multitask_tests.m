@@ -58,6 +58,7 @@ static void (^Pending)(NSNumber *,NSError *);
 @implementation LCOrbitHost
 + (NSUserDefaults *)hostDefaults { return Defaults; }
 + (BOOL)isHostUI { return Host; }
++ (BOOL)isLCSwitcherHostProcess { return NO; }
 + (NSString *)appGroupPath { return nil; }
 + (NSDictionary *)guestInfo { return nil; }
 + (NSString *)guestIdentifier { return @"test.host"; }
