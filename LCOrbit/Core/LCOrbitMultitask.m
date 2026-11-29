@@ -101,6 +101,27 @@ static id GnoixSessionForUUID(id bridge,NSString *uuid,NSArray **allSessions) {
     }
     return nil;
 }
+static id GnoixFindSessionObject(id bridge,NSString *uuid,NSArray **sessionsOut) {
+    id found=GnoixSessionForUUID(bridge,uuid,sessionsOut);
+    if(found)return found;
+    NSArray *members=GnoixRuntimeMemberNames(bridge?[bridge class]:Nil);
+    for(NSString *name in members) {
+        NSString *lower=name.lowercaseString;
+        if(![lower containsString:@"session"]||[name componentsSeparatedByString:@":"].count!=2)continue;
+        SEL selector=NSSelectorFromString(name);
+        Method method=class_getInstanceMethod([bridge class],selector);
+        if(!method||method_getNumberOfArguments(method)!=3||!GnoixSelectorHasObjectReturn(method))continue;
+        char *argument=method_copyArgumentType(method,2);
+        BOOL objectArgument=argument&&(argument[0]=='@'||argument[0]=='#');
+        free(argument);
+        if(!objectArgument)continue;
+        @try {
+            id candidate=((id(*)(id,SEL,id))objc_msgSend)(bridge,selector,uuid);
+            if(candidate){if(sessionsOut)*sessionsOut=@[candidate];return candidate;}
+        } @catch(__unused NSException *exception) {}
+    }
+    return nil;
+}
 static NSArray<NSString *> *GnoixRuntimeMemberNames(Class cls) {
     NSMutableOrderedSet<NSString *> *names=[NSMutableOrderedSet orderedSet];
     for(Class current=cls;current&&current!=NSObject.class;current=class_getSuperclass(current)) {
@@ -222,7 +243,7 @@ static id GnoixPreviewImage(NSString *uuid) {
     if(!uuid.length)return nil;
     id bridge=GnoixBridge();
     NSArray *sessions=nil;
-    id matched=GnoixSessionForUUID(bridge,uuid,&sessions);
+    id matched=GnoixFindSessionObject(bridge,uuid,&sessions);
     NSMutableArray *direct=[NSMutableArray array];
     NSArray *directNames=@[@"previewImageForSessionUUID:",@"snapshotForSessionUUID:",@"sessionPreviewForUUID:"];
     for(NSString *name in directNames)if([bridge respondsToSelector:NSSelectorFromString(name)])[direct addObject:name];
@@ -231,6 +252,7 @@ static id GnoixPreviewImage(NSString *uuid) {
         NSDictionary *probe=@{
             @"bridgeClass":bridge?NSStringFromClass([bridge class]):@"none",
             @"sessionCollection":@(sessions!=nil),@"sessionCount":@(sessions.count),
+            @"sessionCollectionClass":sessions.count?NSStringFromClass([sessions.firstObject class]):@"none",
             @"matchedSession":@(matched!=nil),
             @"sessionClass":matched?NSStringFromClass([matched class]):@"none",
             @"bridgeRuntimeMembers":GnoixRuntimeMemberNames(bridge?[bridge class]:Nil),
