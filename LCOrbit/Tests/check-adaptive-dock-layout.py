@@ -69,7 +69,7 @@ assert 'LCFloatingMenu.adaptiveActivePreviewOnly' in source
 assert 'controller.activePreviewOnly=activePreviewOnly;' in source
 assert '(!activePreviewOnly || window==liveWindow)' in source
 assert 'orbit.task.center-icon.' in source
-inactive = source.split("if(self.activePreviewOnly && !TaskUsesPiP(controller)) {", 1)[1].split("\\n            } else {", 1)[0]
+inactive = source.split("if(self.activePreviewOnly && !TaskUsesPiP(controller)) {", 1)[1].split("\n            } else {", 1)[0]
 assert 'card.centerIcon.accessibilityIdentifier=[@"orbit.task.center-icon." stringByAppendingString:token];' in inactive
 assert '[card.preview addSubview:card.centerIcon];' in inactive
 assert "Never insert poster siblings" in inactive
