@@ -11,6 +11,7 @@ on:
     paths:
       - 'LCFloatingMenu/**'
       - 'LCOrbit/**'
+      # Keep native task-card eligibility and layout regression tests in this dylib CI.
       - '.github/workflows/lc-floating-menu.yml'
   workflow_dispatch:
 
