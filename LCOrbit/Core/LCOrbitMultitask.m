@@ -1010,7 +1010,18 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
 + (BOOL)activateTask:(NSDictionary *)handle error:(NSError **)error {
     NSDictionary *task=[self currentTaskMatchingHandle:handle];
     if(!task) return Fail(error,@"这个任务已退出或重新启动，请重新打开任务切换。");
+    BOOL isGnoix=[task[@"native"] boolValue] && [task[@"backend"] isEqual:@"gnoix"];
+    BOOL alreadyActive=isGnoix && [task[@"active"] boolValue];
+    if(isGnoix) {
+        TaskAppendPlacementProbe(@"gnoix-task-activation",@{
+            @"targetUUID":task[@"uuid"]?:@"",
+            @"targetPath":task[@"path"]?:@"",
+            @"taskActive":@(alreadyActive),
+            @"action":alreadyActive?@"dismiss-overview-only":@"launch-or-toggle"
+        });
+    }
     DismissTaskOverview();
+    if(alreadyActive)return YES;
     if([task[@"native"] boolValue]) {
         if([task[@"backend"] isEqual:@"gnoix"]) {
             id bridge=GnoixBridge();
