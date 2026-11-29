@@ -992,15 +992,23 @@ static UIWindow *OverviewWindow;
         if(CGRectIsNull(frame)||CGRectIsEmpty(frame))continue;
         CGSize source=placement.view.bounds.size;
         if(source.width<=0||source.height<=0||CGRectIsEmpty(frame))continue;
-        // The hosted scene follows the card's position, but its content scale
-        // must not follow the card's transient deck/pan transform. Derive scale
-        // only from the preview's untransformed layout bounds. This keeps the
-        // live surface stable while cards swipe, stack, or rebound, while a real
-        // layout resize (including Duo fold/unfold) still recalculates the fit.
+        // The hosted scene is in a different UIWindow, so it does not inherit
+        // the card's transform. Fit the full-resolution scene to the untransformed
+        // preview bounds, then mirror the card's linear transform (deck scale,
+        // pan/rebound scale, and rotation) without copying its translation.
+        // Translation is already represented by the converted preview center.
         CGSize previewSize=card.preview.bounds.size;
-        CGFloat scale=MIN(previewSize.width/source.width,previewSize.height/source.height);
+        CGFloat fitScale=MIN(previewSize.width/source.width,previewSize.height/source.height);
+        if(!isfinite(fitScale)||fitScale<=0)continue;
+        CGAffineTransform cardTransform=card.transform;
+        cardTransform.tx=0;
+        cardTransform.ty=0;
+        CGAffineTransform liveTransform=CGAffineTransformConcat(
+            CGAffineTransformMakeScale(fitScale,fitScale),cardTransform);
+        CGFloat scale=MIN(hypot(liveTransform.a,liveTransform.c),
+                          hypot(liveTransform.b,liveTransform.d));
         if(!isfinite(scale)||scale<=0)continue;
-        placement.view.transform=CGAffineTransformMakeScale(scale,scale);
+        placement.view.transform=liveTransform;
         placement.view.center=CGPointMake(CGRectGetMidX(frame),CGRectGetMidY(frame));
         CGFloat radius=card.preview.layer.cornerRadius/MAX(.01,scale);
         placement.view.layer.cornerRadius=radius;

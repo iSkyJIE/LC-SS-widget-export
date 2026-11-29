@@ -15,12 +15,16 @@ assert "CGRect frame=TaskConvertRectBetweenViews(card.preview,card.preview.bound
     "Live scene must continue following the card's translated position"
 assert "CGSize previewSize=card.preview.bounds.size;" in live_placement, \
     "Live scene scale must come from untransformed preview layout bounds"
-assert "CGFloat scale=MIN(previewSize.width/source.width,previewSize.height/source.height);" in live_placement, \
-    "Live scene must preserve aspect ratio using stable preview bounds"
+assert "CGFloat fitScale=MIN(previewSize.width/source.width,previewSize.height/source.height);" in live_placement, \
+    "Base live-scene fit must preserve aspect ratio using untransformed preview bounds"
+assert "CGAffineTransform cardTransform=card.transform;" in live_placement, \
+    "Separate-window live scene must mirror the card's current linear transform"
+assert "cardTransform.tx=0;" in live_placement and "cardTransform.ty=0;" in live_placement, \
+    "Card translation must not be applied twice after converting the preview center"
+assert "CGAffineTransformConcat(" in live_placement and "placement.view.transform=liveTransform;" in live_placement, \
+    "Live scene must apply the base fit and card scale/rotation together"
 assert "placement.view.center=CGPointMake(CGRectGetMidX(frame),CGRectGetMidY(frame));" in live_placement, \
-    "Live scene center must continue tracking the card"
-assert "card.transform.a" not in live_placement, \
-    "Transient card transform must not be fed back into live scene scale or corner radius"
+    "Live scene center must continue tracking the transformed card"
 assert "card.preview.layer.cornerRadius/MAX(.01,scale);" in live_placement, \
-    "Corner radius must use only the stable preview scale"
+    "Corner radius must use the effective live-scene scale"
 print("Live task preview geometry: PASS")
