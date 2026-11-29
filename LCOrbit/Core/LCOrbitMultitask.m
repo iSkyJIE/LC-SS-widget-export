@@ -101,6 +101,8 @@ static id GnoixSessionForUUID(id bridge,NSString *uuid,NSArray **allSessions) {
     }
     return nil;
 }
+static NSArray<NSString *> *GnoixRuntimeMemberNames(Class cls);
+static BOOL GnoixSelectorHasObjectReturn(Method method);
 static id GnoixFindSessionObject(id bridge,NSString *uuid,NSArray **sessionsOut) {
     id found=GnoixSessionForUUID(bridge,uuid,sessionsOut);
     if(found)return found;
