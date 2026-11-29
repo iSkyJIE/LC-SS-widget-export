@@ -583,8 +583,8 @@ static void Run(UIWindowScene *scene) {
         [coldWindow.view removeFromSuperview];[coldWindow removeFromParentViewController];
     }
 
-    // Verify the optional low-power preview mode against the real production
-    // switcher and UIKit host. Background scenes must remain untouched.
+    // Active-only mode must reuse the normal task layout and selection. Only
+    // the inactive task's preview content changes to a static app icon.
     NSArray *savedTasks=[Tasks copy];
     UIViewController *savedActive=DockActiveWindow;
     id savedMode=[NSUserDefaults.standardUserDefaults objectForKey:@"LCFloatingMenu.adaptiveActivePreviewOnly"];
@@ -600,33 +600,47 @@ static void Run(UIWindowScene *scene) {
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"LCFloatingMenu.adaptiveActivePreviewOnly"];
     [switcher presentInScene:scene apps:@[iconOnly,liveOnly] launchHandler:nil error:NULL];
     UIWindow *iconOverview=Overview(scene);
-    UIView *placeholder=Find(Host.rootViewController.view,@"orbit.task.center-icon.STATIC");
+    UIView *staticCard=Find(iconOverview,@"orbit.task.card.STATIC");
+    UIView *liveCard=Find(iconOverview,@"orbit.task.card.LIVE");
+    UIView *placeholder=Find(iconOverview,@"orbit.task.center-icon.STATIC");
     UIView *poster=Find(Host.rootViewController.view,@"orbit.task.static-poster.STATIC");
     UIView *realCard=Find(iconOverview,@"orbit.task.preview.LIVE");
-    Check(@"icon-only-preview-centers-background-app-artwork",
-          placeholder&&poster&&placeholder.superview==poster&&
-          fabs(CGRectGetMidX(placeholder.frame)-CGRectGetMidX(poster.bounds))<1&&
-          fabs(CGRectGetMidY(placeholder.frame)-CGRectGetMidY(poster.bounds))<1);
-    Check(@"icon-only-preview-keeps-original-live-card-depth",
-          poster&&realCard&&poster.superview==liveWindow.view.superview&&
-          poster.layer.zPosition<liveWindow.view.layer.zPosition&&
-          !Find(iconOverview,@"orbit.task.center-icon.STATIC")&&
-          !Find(iconOverview,@"orbit.task.static-poster.STATIC"));
-    Check(@"icon-only-preview-does-not-borrow-background-window",
-          staticWindow.view.hidden&&staticWindow.view.superview==staticParent&&
-          CGRectEqualToRect(staticWindow.view.frame,staticFrame)&&realCard!=nil&&
-          !liveWindow.view.hidden&&[switcher isPresentingWindow:staticWindow]);
+    CGRect staticFrameOn=staticCard.frame,liveFrameOn=liveCard.frame;
+    CGAffineTransform staticTransformOn=staticCard.transform,liveTransformOn=liveCard.transform;
+    UIScrollView *pagesOn=(id)Find(iconOverview,@"orbit.task.pages");
+    CGSize contentSizeOn=pagesOn.contentSize;CGPoint contentOffsetOn=pagesOn.contentOffset;
+    Check(@"inactive-preview-is-a-static-icon-inside-its-own-card",
+          placeholder&&placeholder.superview==Find(iconOverview,@"orbit.task.preview.STATIC")&&
+          fabs(CGRectGetMidX(placeholder.frame)-CGRectGetMidX(placeholder.superview.bounds))<1&&
+          fabs(CGRectGetMidY(placeholder.frame)-CGRectGetMidY(placeholder.superview.bounds))<1&&!poster);
+    Check(@"only-current-task-borrows-the-live-window",
+          realCard&&liveCard&&staticWindow.view.hidden&&staticWindow.view.superview==staticParent&&
+          CGRectEqualToRect(staticWindow.view.frame,staticFrame)&&!liveWindow.view.hidden&&
+          !Find(iconOverview,@"orbit.task.center-icon.LIVE"));
+    Check(@"active-only-keeps-native-card-order-and-selection",
+          staticCard&&liveCard&&staticCard.index<liveCard.index&&pagesOn&&
+          pagesOn.contentOffset.x>=0);
     [switcher dismiss];
-    Check(@"icon-only-poster-cleans-up-on-dismiss",
-          !Find(Host.rootViewController.view,@"orbit.task.static-poster.STATIC")&&
-          !Find(Host.rootViewController.view,@"orbit.task.center-icon.STATIC"));
-    Check(@"icon-only-preview-restores-live-app-window",liveWindow.view.superview!=nil&&
+    Check(@"active-only-restores-live-app-window",liveWindow.view.superview!=nil&&
           ![switcher isPresentingWindow:liveWindow]);
+
     [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"LCFloatingMenu.adaptiveActivePreviewOnly"];
     [switcher presentInScene:scene apps:@[iconOnly,liveOnly] launchHandler:nil error:NULL];
+    UIWindow *normalOverview=Overview(scene);
+    UIView *normalStaticCard=Find(normalOverview,@"orbit.task.card.STATIC");
+    UIView *normalLiveCard=Find(normalOverview,@"orbit.task.card.LIVE");
+    UIScrollView *normalPages=(id)Find(normalOverview,@"orbit.task.pages");
     Check(@"preview-toggle-off-keeps-all-running-apps-live",
-          !Find(Overview(scene),@"orbit.task.center-icon.STATIC") &&
+          normalStaticCard&&normalLiveCard&&!Find(normalOverview,@"orbit.task.center-icon.STATIC")&&
           !staticWindow.view.hidden);
+    Check(@"preview-toggle-does-not-change-card-layout-or-focus",
+          normalStaticCard&&normalLiveCard&&normalPages&&
+          CGRectEqualToRect(staticFrameOn,normalStaticCard.frame)&&
+          CGRectEqualToRect(liveFrameOn,normalLiveCard.frame)&&
+          CGAffineTransformEqualToTransform(staticTransformOn,normalStaticCard.transform)&&
+          CGAffineTransformEqualToTransform(liveTransformOn,normalLiveCard.transform)&&
+          CGSizeEqualToSize(contentSizeOn,normalPages.contentSize)&&
+          CGPointEqualToPoint(contentOffsetOn,normalPages.contentOffset));
     [switcher dismiss];
     if(savedMode) [NSUserDefaults.standardUserDefaults setObject:savedMode forKey:@"LCFloatingMenu.adaptiveActivePreviewOnly"];
     else [NSUserDefaults.standardUserDefaults removeObjectForKey:@"LCFloatingMenu.adaptiveActivePreviewOnly"];
