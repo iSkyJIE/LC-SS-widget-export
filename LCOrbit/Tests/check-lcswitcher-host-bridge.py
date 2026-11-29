@@ -16,7 +16,7 @@ checks = {
         host.index('if(((BOOL(*)(id,SEL))objc_msgSend)(switcher,guestSelector)) return NO;')
         < host.index('return hostID.length && processID.length && [hostID isEqualToString:processID];'),
     "uses lcMainBundle to identify the real host behind LiveProcess.appex":
-        'lcMainBundle=[self callHostSelector:@"lcMainBundle"]' in host,
+        'SEL mainBundleSelector=NSSelectorFromString(@"lcMainBundle")' in host,
     "does not treat the upstream guest-state false result as sufficient host proof":
         'if(((BOOL(*)(id,SEL))objc_msgSend)(switcher,guestSelector)) return NO;' in host
         and 'if(lcMainID.length && [hostID isEqualToString:lcMainID]) return YES;' in host,
