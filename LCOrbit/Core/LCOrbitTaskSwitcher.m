@@ -741,7 +741,7 @@ static UIWindow *OverviewWindow;
                 @"layerZ":@(placement.view.layer.zPosition),
                 @"selectedIndex":@(self.selectedIndex),
                 @"cardIndex":@(card.index),
-                @"cardLayerZ":@(card.layer.zPosition),
+                @"cardLayerZ":@(card.layer.zPosition)
             });
         }
     }
