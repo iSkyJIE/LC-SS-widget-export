@@ -932,12 +932,18 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
         // not contain a matching UUID. The scene/presenter tree is independent
         // of the app-list projection and must not be gated by a card match.
         id firstRunningPreview=running.count?GnoixPreviewImage(running.firstObject):nil;
-        NSSet *runningSet=[NSSet setWithArray:running];
-        NSUInteger matchedGuestCount=0;
+        // Keep the host's running-session order. The installed-app inventory
+        // is catalog order, not the native multitasking recency/stack order.
+        NSMutableDictionary<NSString *,NSDictionary *> *guestByUUID=[NSMutableDictionary dictionary];
         for(NSDictionary *guest in inventory) {
             NSString *uuid=[guest[@"uuid"] isKindOfClass:NSString.class]?guest[@"uuid"]:@"";
-            if(!uuid.length || ![runningSet containsObject:uuid] || [guest[@"builtin"] boolValue] ||
-               [guest[@"shared"] boolValue]) continue;
+            if(uuid.length && ![guest[@"builtin"] boolValue] && ![guest[@"shared"] boolValue])
+                guestByUUID[uuid]=guest;
+        }
+        NSUInteger matchedGuestCount=0;
+        for(NSString *uuid in running) {
+            NSDictionary *guest=guestByUUID[uuid];
+            if(!guest)continue;
             NSMutableDictionary *task=[guest mutableCopy];
             task[@"native"]=@YES;
             task[@"backend"]=@"gnoix";
