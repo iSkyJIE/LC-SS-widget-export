@@ -143,7 +143,8 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
 @property(nonatomic,strong) NSMapTable<CALayer *,NSNumber *> *layerInput;
 @property(nonatomic,strong) NSMapTable<UIGestureRecognizer *,NSNumber *> *guestGestures;
 @property(nonatomic) BOOL hidden, interactive, accessibilityHidden;
-@property(nonatomic) BOOL contentInteractive, contentAccessibilityHidden;
+@property(nonatomic) BOOL contentInteractive, contentAccessibilityHidden, contentHidden;
+@property(nonatomic,strong) UIView *inactivePreviewOverlay;
 - (instancetype)initWithController:(UIViewController *)controller;
 - (void)restore;
 - (void)restoreConstraints;
@@ -248,6 +249,7 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
         _accessibilityHidden=_view.accessibilityElementsHidden;
         _contentInteractive=_contentView.userInteractionEnabled;
         _contentAccessibilityHidden=_contentView.accessibilityElementsHidden;
+        _contentHidden=_contentView.hidden;
         // Only the foreground guest can own the active responder. Searching the
         // full UIKit tree of every background guest stalls large task decks.
         _firstResponder=controller==[LCOrbitMultitask activeWindow]?TaskFirstResponder(controllerView):nil;
@@ -340,7 +342,10 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
         gesture.enabled=[[self.guestGestures objectForKey:gesture] boolValue];
     self.view.hidden=self.hidden;self.view.userInteractionEnabled=self.interactive;
     self.view.accessibilityElementsHidden=self.accessibilityHidden;
+    [self.inactivePreviewOverlay removeFromSuperview];
+    self.inactivePreviewOverlay=nil;
     if(self.contentView && self.contentView!=self.view) {
+        self.contentView.hidden=self.contentHidden;
         self.contentView.userInteractionEnabled=self.contentInteractive;
         self.contentView.accessibilityElementsHidden=self.contentAccessibilityHidden;
     }
@@ -637,8 +642,32 @@ static UIWindow *OverviewWindow;
         LCOrbitTaskPlacement *placement=nil;for(LCOrbitTaskPlacement *candidate in self.placements)if(candidate.controller==controller)placement=candidate;
         if(placement) {
             card.placement=placement;
-            // The real controller and view stay in the original window; the
-            // transparent overview is the sole touch surface for gestures.
+            // Keep the host-owned Gnoix card for every running task. In
+            // active-only mode freeze only the inactive guest scene content;
+            // never replace its native card with our overview's icon card.
+            if(self.activePreviewOnly&&[task[@"backend"] isEqual:@"gnoix"]&&
+               ![task[@"active"] boolValue]&&placement.contentView!=placement.view) {
+                placement.contentView.hidden=YES;
+                UIView *overlay=[UIView new];
+                overlay.backgroundColor=[UIColor colorWithWhite:.10 alpha:1];
+                overlay.userInteractionEnabled=NO;
+                overlay.accessibilityElementsHidden=YES;
+                overlay.frame=placement.view.bounds;
+                overlay.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+                overlay.layer.cornerRadius=placement.view.layer.cornerRadius;
+                overlay.layer.cornerCurve=kCACornerCurveContinuous;
+                UIImageView *iconView=[[UIImageView alloc] initWithImage:card.icon.image];
+                iconView.contentMode=UIViewContentModeScaleAspectFit;
+                CGFloat iconSide=MIN(placement.view.bounds.size.width,placement.view.bounds.size.height)*.28;
+                iconView.bounds=CGRectMake(0,0,iconSide,iconSide);
+                iconView.center=CGPointMake(CGRectGetMidX(overlay.bounds),CGRectGetMidY(overlay.bounds));
+                iconView.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleRightMargin|
+                    UIViewAutoresizingFlexibleTopMargin|UIViewAutoresizingFlexibleBottomMargin;
+                [overlay addSubview:iconView];
+                [placement.view addSubview:overlay];
+                placement.inactivePreviewOverlay=overlay;
+            }
+            // The overview remains the sole touch surface for card gestures.
             placement.view.userInteractionEnabled=NO;placement.view.accessibilityElementsHidden=YES;
         } else if([task[@"native"] boolValue]) {
             card.preview.backgroundColor=[UIColor colorWithWhite:.16 alpha:1];
@@ -1599,7 +1628,9 @@ static UIWindow *OverviewWindow;
     for(NSDictionary *task in tasks) {
         BOOL gnoix=[task[@"backend"] isEqual:@"gnoix"];
         UIViewController *window=gnoix?task[@"gnoixPreviewController"]:task[@"window"];
-        BOOL eligible=gnoix ? (window&&(!activePreviewOnly||[task[@"active"] boolValue])) :
+        // Active-only preview must not remove inactive Gnoix windows from the
+        // native card pipeline. Keep every host-owned card; change content only.
+        BOOL eligible=gnoix ? (window!=nil) :
             (![task[@"native"] boolValue] && window && !TaskUsesPiP(window) &&
              (!activePreviewOnly || window==liveWindow));
         if(!eligible||![window isKindOfClass:UIViewController.class]||
