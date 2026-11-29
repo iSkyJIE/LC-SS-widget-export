@@ -497,6 +497,21 @@ static UIImage *TaskIcon(NSDictionary *task) {
 }
 @class LCOrbitTaskOverviewController;
 
+@interface LCOrbitTaskCard : UIView
+@property(nonatomic,weak) LCOrbitTaskOverviewController *owner;
+@property(nonatomic) NSUInteger index;
+@property(nonatomic,strong) UIView *preview;
+@property(nonatomic,strong) UIView *touchShield;
+@property(nonatomic,strong) UIImageView *icon;
+@property(nonatomic,strong) UIImageView *centerIcon;
+@property(nonatomic,strong) UIImageView *sessionPreview;
+@property(nonatomic,strong) UIView *staticPoster;
+@property(nonatomic,strong) UILabel *name;
+@property(nonatomic,strong) LCOrbitTaskPlacement *placement;
+@property(nonatomic) CGSize sourceSize;
+@property(nonatomic) CGAffineTransform restingTransform;
+@end
+
 static NSUInteger TaskLivePreviewProbeCount=0;
 static CFTimeInterval TaskLivePreviewProbeLastAt=0;
 static void TaskAppendLivePreviewProbe(LCOrbitTaskCard *card,NSDictionary *task,UIScrollView *pages,BOOL activeOnly) {
@@ -584,21 +599,6 @@ static void TaskAppendLivePreviewProbe(LCOrbitTaskCard *card,NSDictionary *task,
     TaskLivePreviewProbeCount++;
     TaskAppendPlacementProbe(@"gnoix-live-preview-state",details);
 }
-
-@interface LCOrbitTaskCard : UIView
-@property(nonatomic,weak) LCOrbitTaskOverviewController *owner;
-@property(nonatomic) NSUInteger index;
-@property(nonatomic,strong) UIView *preview;
-@property(nonatomic,strong) UIView *touchShield;
-@property(nonatomic,strong) UIImageView *icon;
-@property(nonatomic,strong) UIImageView *centerIcon;
-@property(nonatomic,strong) UIImageView *sessionPreview;
-@property(nonatomic,strong) UIView *staticPoster;
-@property(nonatomic,strong) UILabel *name;
-@property(nonatomic,strong) LCOrbitTaskPlacement *placement;
-@property(nonatomic) CGSize sourceSize;
-@property(nonatomic) CGAffineTransform restingTransform;
-@end
 @interface LCOrbitTaskOverviewController : UIViewController <UIScrollViewDelegate,UIGestureRecognizerDelegate>
 @property(nonatomic,weak) UIWindowScene *hostScene;
 @property(nonatomic,strong) NSArray<NSDictionary *> *tasks;
