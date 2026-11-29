@@ -2,7 +2,6 @@
 #import "LCOrbitHost.h"
 #import "LCOrbitStorage.h"
 #import <UIKit/UIKit.h>
-#import <UIKit/UIGraphics.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -189,17 +188,26 @@ static id GnoixImageValue(id value) {
         if(imageClass&&[contents isKindOfClass:imageClass])return contents;
         CGRect bounds=((CGRect(*)(id,SEL))objc_msgSend)(value,NSSelectorFromString(@"bounds"));
         if(bounds.size.width>1&&bounds.size.height>1&&bounds.size.width<4096&&bounds.size.height<4096) {
-            UIGraphicsBeginImageContextWithOptions(bounds.size,NO,0);
-            CGContextRef context=UIGraphicsGetCurrentContext();
+            size_t pixelWidth=(size_t)ceil(bounds.size.width*2.0);
+            size_t pixelHeight=(size_t)ceil(bounds.size.height*2.0);
+            CGColorSpaceRef colorSpace=CGColorSpaceCreateDeviceRGB();
+            CGContextRef context=CGBitmapContextCreate(NULL,pixelWidth,pixelHeight,8,pixelWidth*4,
+                colorSpace,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
+            CGColorSpaceRelease(colorSpace);
             if(context) {
+                CGContextScaleCTM(context,2.0,2.0);
                 CGContextTranslateCTM(context,-bounds.origin.x,-bounds.origin.y);
                 SEL render=NSSelectorFromString(@"renderInContext:");
                 if([value respondsToSelector:render])
                     ((void(*)(id,SEL,CGContextRef))objc_msgSend)(value,render,context);
-                id rendered=UIGraphicsGetImageFromCurrentImageContext();
-                UIGraphicsEndImageContext();
-                if(rendered)return rendered;
-            } else UIGraphicsEndImageContext();
+                CGImageRef cgImage=CGBitmapContextCreateImage(context);
+                CGContextRelease(context);
+                if(cgImage) {
+                    id rendered=((id(*)(id,SEL,CGImageRef))objc_msgSend)(imageClass,NSSelectorFromString(@"imageWithCGImage:"),cgImage);
+                    CGImageRelease(cgImage);
+                    if(rendered)return rendered;
+                }
+            }
         }
     }
     Class viewClass=NSClassFromString(@"UIView");
