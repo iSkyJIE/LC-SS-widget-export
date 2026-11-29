@@ -258,13 +258,24 @@ static UIImage *TaskIcon(NSDictionary *task) {
     NSMutableArray *names=[NSMutableArray array];
     for(id name in @[primary[@"CFBundleIconName"]?:@"",info[@"CFBundleIconFile"]?:@""])if([name isKindOfClass:NSString.class]&&[name length])[names addObject:name];
     for(id files in @[primary[@"CFBundleIconFiles"]?:@[],info[@"CFBundleIconFiles"]?:@[]])if([files isKindOfClass:NSArray.class])for(id name in [files reverseObjectEnumerator])if([name isKindOfClass:NSString.class])[names addObject:name];
-    NSBundle *bundle=[NSBundle bundleWithPath:folder];
+    // Do not ask UIKit to resolve image assets from another app's bundle while
+    // the overview is being built. On iOS 27 this can re-enter UIImageAsset's
+    // configuration lock and abort the host with:
+    // "Trying to recursively lock an os_unfair_lock".
+    // Resolve only concrete image files from the guest bundle; asset-catalog-only
+    // icons are supplied by the host icon provider or use the generic fallback.
     for(NSString *name in names) {
-        UIImage *icon=nil;
-        @try { if(bundle)icon=[UIImage imageNamed:name inBundle:bundle compatibleWithTraitCollection:nil]; } @catch(NSException *exception) {}
-        if(icon)return icon;
         NSString *base=name.stringByDeletingPathExtension;
-        for(NSString *variant in @[name,[base stringByAppendingString:@"@3x.png"],[base stringByAppendingString:@"@2x.png"],[base stringByAppendingString:@".png"]]) { icon=[UIImage imageWithContentsOfFile:[folder stringByAppendingPathComponent:variant]];if(icon)return icon; }
+        NSMutableOrderedSet<NSString *> *variants=[NSMutableOrderedSet orderedSet];
+        [variants addObject:name];
+        [variants addObject:base];
+        [variants addObject:[base stringByAppendingString:@"@3x.png"]];
+        [variants addObject:[base stringByAppendingString:@"@2x.png"]];
+        [variants addObject:[base stringByAppendingString:@".png"]];
+        for(NSString *variant in variants) {
+            UIImage *icon=[UIImage imageWithContentsOfFile:[folder stringByAppendingPathComponent:variant]];
+            if(icon)return icon;
+        }
     }
     return nil;
 }
