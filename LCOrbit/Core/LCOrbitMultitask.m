@@ -1013,7 +1013,7 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     BOOL isGnoix=[task[@"native"] boolValue] && [task[@"backend"] isEqual:@"gnoix"];
     BOOL alreadyActive=isGnoix && [task[@"active"] boolValue];
     if(isGnoix) {
-        TaskAppendPlacementProbe(@"gnoix-task-activation",@{
+        GnoixAppendProbeEvent(@"gnoix-task-activation",@{
             @"targetUUID":task[@"uuid"]?:@"",
             @"targetPath":task[@"path"]?:@"",
             @"taskActive":@(alreadyActive),
