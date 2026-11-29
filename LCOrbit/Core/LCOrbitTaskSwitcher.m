@@ -943,8 +943,7 @@ static UIWindow *OverviewWindow;
         if(card.placement) {
             // For Gnoix this is the actual floating-card ancestor in its
             // passthrough window, not merely the nested scene controller view.
-            BOOL preserveNativeOrder=self.activePreviewOnly && [self.tasks[card.index][@"backend"] isEqual:@"gnoix"];
-            if(!preserveNativeOrder && card.placement.view.layer.zPosition!=z)
+            if(card.placement.view.layer.zPosition!=z)
                 card.placement.view.layer.zPosition=z;
             card.placement.view.layer.masksToBounds=YES;
         }
@@ -1593,26 +1592,22 @@ static UIWindow *OverviewWindow;
         if(placement)[placements addObject:placement];
     }
     LCOrbitTaskOverviewController *controller=[LCOrbitTaskOverviewController new];controller.hostScene=scene;controller.tasks=tasks;controller.apps=[apps copy];controller.launchHandler=handler;controller.placements=placements;controller.sceneBounds=scene.coordinateSpace.bounds;
-    // The active-only Gnoix mode follows the iOS-style horizontal card deck;
-    // grid presentation is a separate layout and must not change this mode.
-    controller.gridPresentation=!(native&&activePreviewOnly) &&
-        ([LCOrbitMultitask taskSwitcherPresentation]==1);
+    // Preview mode must never select a different layout. Keep the exact same
+    // native task presentation preference whether live previews are limited or not.
+    controller.gridPresentation=([LCOrbitMultitask taskSwitcherPresentation]==1);
     controller.activePreviewOnly=activePreviewOnly;
     controller.initialDockVisible=restoredDock;
     controller.dockIconSize=MIN(50,MAX(24,size));
     controller.dockBottomGap=TaskDockBottomGap();
     controller.iconProvider=provider;
-    // Gnoix's running-session array is already in native task-stack order.
-    // Do not move the focused session to the deck's focal/front position in
-    // active-preview-only mode; the first native task remains the stack anchor.
-    if(!(native&&activePreviewOnly)) {
-        for(NSUInteger index=0;index<tasks.count;index++)if([tasks[index][@"active"] boolValue]){
-            controller.selectedIndex=index;
-            break;
-        }
-        if(focusToken)for(NSUInteger index=0;index<tasks.count;index++)
-            if([tasks[index][@"token"] isEqual:focusToken]){controller.selectedIndex=index;break;}
+    // Keep selection and focal-card placement identical to the normal mode.
+    // The active-only option changes preview content, never card ordering.
+    for(NSUInteger index=0;index<tasks.count;index++)if([tasks[index][@"active"] boolValue]){
+        controller.selectedIndex=index;
+        break;
     }
+    if(focusToken)for(NSUInteger index=0;index<tasks.count;index++)
+        if([tasks[index][@"token"] isEqual:focusToken]){controller.selectedIndex=index;break;}
     CurrentOverview=controller;OverviewWindow=[[UIWindow alloc] initWithWindowScene:scene];OverviewWindow.accessibilityIdentifier=@"orbit.task.overview";OverviewWindow.backgroundColor=UIColor.clearColor;OverviewWindow.opaque=NO;OverviewWindow.windowLevel=UIWindowLevelNormal+80;OverviewWindow.rootViewController=controller;
     [controller installBackdrop];
     OverviewWindow.hidden=NO;[controller.view setNeedsLayout];[controller.view layoutIfNeeded];
