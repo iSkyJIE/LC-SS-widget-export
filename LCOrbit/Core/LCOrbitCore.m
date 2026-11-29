@@ -143,8 +143,12 @@ __attribute__((constructor)) static void LCOrbitEntry(void) {
     if(diagnostics && [diagnostics respondsToSelector:start])
         ((void(*)(id,SEL))objc_msgSend)(diagnostics,start);
     SEL process=NSSelectorFromString(@"isLiveProcess");
-    if([NSUserDefaults respondsToSelector:process] &&
-       ((BOOL(*)(id,SEL))objc_msgSend)(NSUserDefaults.class,process)) return;
+    BOOL liveProcess=[NSUserDefaults respondsToSelector:process] &&
+        ((BOOL(*)(id,SEL))objc_msgSend)(NSUserDefaults.class,process);
+    // LiveProcess is normally a guest runtime and must stay isolated. The
+    // explicit LCSwitcher host identity is the only exception for Gnoix's
+    // host UI, which is hosted by LiveProcess.appex.
+    if(liveProcess && ![LCOrbitHost isLCSwitcherHostProcess]) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         LCOrbitCore *core=[LCOrbitCore sharedCore];
         if([LCOrbitHost isHostUI])
