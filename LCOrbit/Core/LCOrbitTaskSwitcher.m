@@ -107,6 +107,8 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
 @property(nonatomic,copy) CALayerCornerCurve cornerCurve;
 @property(nonatomic,strong) UIView *firstResponder;
 @property(nonatomic,strong) NSMapTable<CALayer *,NSNumber *> *layerInput;
+@property(nonatomic,strong) NSMapTable<UIGestureRecognizer *,NSNumber *> *gestureStates;
+@property(nonatomic,copy) NSArray<NSDictionary *> *gestureSummary;
 @property(nonatomic) BOOL hidden, interactive, accessibilityHidden;
 - (instancetype)initWithController:(UIViewController *)controller;
 - (void)restore;
@@ -145,7 +147,9 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
         _externalConstraints=external;
         [NSLayoutConstraint deactivateConstraints:_externalConstraints];
         _layerInput=[NSMapTable weakToStrongObjectsMapTable];
+        _gestureStates=[NSMapTable weakToStrongObjectsMapTable];
         [self suppressLayerInput];
+        [self suppressViewGestures];
         _view.hidden=NO;_view.alpha=1;_view.clipsToBounds=YES;
         _view.layer.cornerCurve=kCACornerCurveContinuous;
 
@@ -166,6 +170,29 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
     Class hostClass=NSClassFromString(@"CALayerHost");
     if(hostClass)SuppressRemoteLayers(self.view.layer,hostClass,self.layerInput);
 }
+- (void)suppressViewGestures {
+    // Gnoix attaches pan/pinch recognizers to its floating-card container.
+    // The overview owns all card gestures; the live scene must be a passive
+    // visual surface or Gnoix will keep moving/scaling it underneath our deck.
+    NSMutableArray<NSDictionary *> *inventory=[NSMutableArray array];
+    NSMutableArray<UIView *> *pending=[NSMutableArray arrayWithObject:self.view];
+    while(pending.count) {
+        UIView *view=pending.lastObject;
+        [pending removeLastObject];
+        for(UIGestureRecognizer *gesture in view.gestureRecognizers) {
+            [inventory addObject:@{
+                @"view":NSStringFromClass(view.class)?:@"",
+                @"gesture":NSStringFromClass(gesture.class)?:@"",
+                @"enabled":@(gesture.enabled)
+            }];
+            if(![self.gestureStates objectForKey:gesture])
+                [self.gestureStates setObject:@(gesture.enabled) forKey:gesture];
+            if(gesture.enabled)gesture.enabled=NO;
+        }
+        [pending addObjectsFromArray:view.subviews];
+    }
+    self.gestureSummary=[inventory copy];
+}
 - (void)restore {
     [self.shadow removeFromSuperview];
     self.view.hidden=self.hidden;self.view.userInteractionEnabled=self.interactive;
@@ -175,6 +202,10 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
     SEL set=NSSelectorFromString(@"setAllowsHitTesting:");
     for(CALayer *layer in self.layerInput)
         ((void(*)(id,SEL,BOOL))objc_msgSend)(layer,set,[[self.layerInput objectForKey:layer] boolValue]);
+    NSEnumerator *gestureEnumerator=self.gestureStates.keyEnumerator;
+    UIGestureRecognizer *gesture=nil;
+    while((gesture=gestureEnumerator.nextObject))
+        gesture.enabled=[[self.gestureStates objectForKey:gesture] boolValue];
 }
 - (void)restoreConstraints {
     for(NSLayoutConstraint *constraint in self.externalConstraints) {
@@ -741,7 +772,9 @@ static UIWindow *OverviewWindow;
                 @"layerZ":@(placement.view.layer.zPosition),
                 @"selectedIndex":@(self.selectedIndex),
                 @"cardIndex":@(card.index),
-                @"cardLayerZ":@(card.layer.zPosition)
+                @"cardLayerZ":@(card.layer.zPosition),
+                @"gestureRecognizers":placement.gestureSummary?:@[],
+                @"geometryParentSubviewCount":@(placement.parent.subviews.count)
             });
         }
     }
@@ -779,6 +812,8 @@ static UIWindow *OverviewWindow;
             // passthrough window, not merely the nested scene controller view.
             if(card.placement.view.layer.zPosition!=z)card.placement.view.layer.zPosition=z;
             card.placement.view.layer.masksToBounds=YES;
+            if(focused&&card.placement.view.superview)
+                [card.placement.view.superview bringSubviewToFront:card.placement.view];
         }
         if(card.staticPoster && card.staticPoster.layer.zPosition!=z)
             card.staticPoster.layer.zPosition=z;
@@ -1308,6 +1343,7 @@ static UIWindow *OverviewWindow;
     for(LCOrbitTaskPlacement *placement in self.placements) {
         if(TaskUsesPiP(placement.controller)||placement.view.superview!=placement.parent){[LCOrbitTaskSwitcher dismiss];return;}
         [placement suppressLayerInput];
+        [placement suppressViewGestures];
     }
     if(native) {
         for(LCOrbitTaskCard *card in self.cards) {
