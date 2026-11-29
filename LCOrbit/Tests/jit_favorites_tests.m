@@ -12,6 +12,7 @@ static NSUInteger Failures, Assertions, Notices;
 + (NSDictionary *)guestInfo { return nil; }
 + (NSString *)guestIdentifier { return CurrentID ?: @"test.host"; }
 + (BOOL)isHostUI { return YES; }
++ (BOOL)isLCSwitcherHostProcess { return NO; }
 + (BOOL)isSupportedGuest { return NO; }
 + (UIWindowScene *)activeScene { return nil; }
 @end
