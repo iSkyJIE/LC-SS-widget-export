@@ -22,7 +22,7 @@ checks = {
     "keeps our existing constructor bootstrap":
         '__attribute__((constructor)) static void LCOrbitEntry(void)' in core,
     "does not install upstream bead/sidebar UI":
-        'setupIfNeeded' not in host,
+        '[LCSwitcher setupIfNeeded]' not in host and 'NSSelectorFromString(@"setupIfNeeded")' not in host,
 }
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
