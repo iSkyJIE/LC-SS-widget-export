@@ -18,6 +18,7 @@ static NSUInteger Assertions, Failures;
 + (NSString *)guestIdentifier { return @"test.host"; }
 + (UIWindowScene *)activeScene { return nil; }
 + (BOOL)isHostUI { return YES; }
++ (BOOL)isLCSwitcherHostProcess { return NO; }
 + (BOOL)isSupportedGuest { return NO; }
 @end
 static void Check(BOOL ok,NSString *message) {
