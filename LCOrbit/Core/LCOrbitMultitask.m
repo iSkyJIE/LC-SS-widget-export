@@ -188,23 +188,21 @@ static id GnoixImageValue(id value) {
         if(imageClass&&[contents isKindOfClass:imageClass])return contents;
         CGRect bounds=((CGRect(*)(id,SEL))objc_msgSend)(value,NSSelectorFromString(@"bounds"));
         if(bounds.size.width>1&&bounds.size.height>1&&bounds.size.width<4096&&bounds.size.height<4096) {
-            size_t pixelWidth=(size_t)ceil(bounds.size.width*2.0);
-            size_t pixelHeight=(size_t)ceil(bounds.size.height*2.0);
-            CGColorSpaceRef colorSpace=CGColorSpaceCreateDeviceRGB();
-            CGContextRef context=CGBitmapContextCreate(NULL,pixelWidth,pixelHeight,8,pixelWidth*4,
-                colorSpace,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
-            CGColorSpaceRelease(colorSpace);
-            if(context) {
-                CGContextScaleCTM(context,2.0,2.0);
-                CGContextTranslateCTM(context,-bounds.origin.x,-bounds.origin.y);
-                SEL render=NSSelectorFromString(@"renderInContext:");
-                if([value respondsToSelector:render])
-                    ((void(*)(id,SEL,CGContextRef))objc_msgSend)(value,render,context);
-                CGImageRef cgImage=CGBitmapContextCreateImage(context);
-                CGContextRelease(context);
-                if(cgImage) {
-                    id rendered=((id(*)(id,SEL,CGImageRef))objc_msgSend)(imageClass,NSSelectorFromString(@"imageWithCGImage:"),cgImage);
-                    CGImageRelease(cgImage);
+            Class rendererClass=NSClassFromString(@"UIGraphicsImageRenderer");
+            SEL allocate=NSSelectorFromString(@"alloc");
+            SEL initialize=NSSelectorFromString(@"initWithBounds:");
+            SEL makeImage=NSSelectorFromString(@"imageWithActions:");
+            if(rendererClass&&[rendererClass respondsToSelector:allocate]&&[rendererClass instancesRespondToSelector:initialize]) {
+                id renderer=((id(*)(id,SEL))objc_msgSend)(rendererClass,allocate);
+                renderer=((id(*)(id,SEL,CGRect))objc_msgSend)(renderer,initialize,bounds);
+                void (^drawLayer)(id)=^(id rendererContext) {
+                    CGContextRef context=((CGContextRef(*)(id,SEL))objc_msgSend)(rendererContext,NSSelectorFromString(@"CGContext"));
+                    SEL render=NSSelectorFromString(@"renderInContext:");
+                    if(context&&[value respondsToSelector:render])
+                        ((void(*)(id,SEL,CGContextRef))objc_msgSend)(value,render,context);
+                };
+                if([renderer respondsToSelector:makeImage]) {
+                    id rendered=((id(*)(id,SEL,id))objc_msgSend)(renderer,makeImage,drawLayer);
                     if(rendered)return rendered;
                 }
             }
