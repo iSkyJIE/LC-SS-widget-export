@@ -67,7 +67,7 @@ print("iOS 27 adaptive Dock icon isolation and task-deck performance: PASS")
 # Active-only preview is opt-in, stored under the FloatingMenu namespace.
 assert 'LCFloatingMenu.adaptiveActivePreviewOnly' in source
 assert 'controller.activePreviewOnly=activePreviewOnly;' in source
-assert '(!activePreviewOnly || task[@"window"]==liveWindow)' in source
+assert '(!activePreviewOnly || window==liveWindow)' in source
 assert 'orbit.task.center-icon.' in source
 assert 'orbit.task.static-poster.' in source
 assert '[posterParent addSubview:poster];' in source
