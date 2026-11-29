@@ -95,7 +95,7 @@ print("Host poster animation synchronization: PASS")
 # Foldable / iPhone Duo: orientation repair must use each foreground scene's
 # actual geometry, never the main screen's portrait dimensions for every window.
 menu_orientation = menu.split("static void FMEnsureWindowOrientationLayout(void) {", 1)[1].split(
-    "\\n@interface UIWindow (FMOrientationLayout)", 1
+    "\n@interface UIWindow (FMOrientationLayout)", 1
 )[0]
 assert "scene.coordinateSpace.bounds" in menu_orientation
 assert "scene.interfaceOrientation" in menu_orientation
