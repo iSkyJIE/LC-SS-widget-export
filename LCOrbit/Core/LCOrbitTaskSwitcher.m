@@ -491,6 +491,17 @@ static UIWindow *OverviewWindow;
     self.displayLink=[CADisplayLink displayLinkWithTarget:self selector:@selector(validateTasks:)];self.displayLink.preferredFramesPerSecond=1;[self.displayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
 - (void)installBackdrop {
+    // Native task backends (notably Gnoix) expose session identities, not
+    // UIKit view controllers that can be safely used as backdrop anchors.
+    // Falling back to the host root view here inserted a blur above the host
+    // content itself; its effect was then toggled during entrance/dismissal,
+    // producing an intermittently transparent or unexpectedly dark canvas.
+    // Keep native-only overviews self-contained with a deterministic surface.
+    if(!self.placements.count) {
+        self.view.backgroundColor=[UIColor colorWithWhite:.055 alpha:.82];
+        return;
+    }
+    self.view.backgroundColor=UIColor.clearColor;
     UIView *host=self.placements.firstObject.parent;
     if(host) {
         for(LCOrbitTaskPlacement *placement in self.placements)
