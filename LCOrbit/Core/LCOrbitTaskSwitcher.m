@@ -309,6 +309,21 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
         }
         [pending addObjectsFromArray:view.subviews];
     }
+    // The runtime probe also found Gnoix's card-level long-press on the
+    // UIDropShadowView wrapper (outside GnoixFloatingWindowCardView). Disable
+    // that one card wrapper recognizer too, but leave window/system gates alone.
+    for(UIView *ancestor=self.view.superview;ancestor;ancestor=ancestor.superview) {
+        NSString *className=NSStringFromClass(ancestor.class)?:@"";
+        if([className containsString:@"UIDropShadowView"]) {
+            for(UIGestureRecognizer *gesture in ancestor.gestureRecognizers) {
+                if(![self.guestGestures objectForKey:gesture])
+                    [self.guestGestures setObject:@(gesture.enabled) forKey:gesture];
+                gesture.enabled=NO;
+            }
+            break;
+        }
+        if([className containsString:@"GnoixPassthroughOverlayWindow"])break;
+    }
 }
 - (void)restore {
     [self.shadow removeFromSuperview];
