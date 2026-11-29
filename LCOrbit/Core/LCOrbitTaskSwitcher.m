@@ -66,6 +66,7 @@ static CGRect TaskConvertRectBetweenViews(UIView *source,CGRect rect,UIView *des
 }
 
 static BOOL TaskPlacementProbeLogged=NO;
+static BOOL TaskGestureHierarchyProbeLogged=NO;
 static BOOL TaskAppendPlacementProbe(NSString *event,NSDictionary *details) {
     Class logger=NSClassFromString(@"LCOrbitLog");
     SEL append=NSSelectorFromString(@"appendEvent:details:kind:");
@@ -131,6 +132,48 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
             }
         }
         _view=geometryView;_parent=_view.superview;
+        if(!TaskGestureHierarchyProbeLogged &&
+           [NSStringFromClass(controller.class) containsString:@"LCMultitaskSceneViewController"]) {
+            NSMutableArray<NSDictionary *> *recognizers=[NSMutableArray array];
+            NSUInteger depth=0;
+            for(UIView *ancestor=geometryView.superview;ancestor;ancestor=ancestor.superview,depth++) {
+                for(UIGestureRecognizer *gesture in ancestor.gestureRecognizers) {
+                    [recognizers addObject:@{
+                        @"relation":@"ancestor", @"depth":@(depth),
+                        @"viewClass":NSStringFromClass(ancestor.class)?:@"",
+                        @"gestureClass":NSStringFromClass(gesture.class)?:@"",
+                        @"enabled":@(gesture.enabled),
+                        @"cancelsTouchesInView":@(gesture.cancelsTouchesInView),
+                        @"delaysTouchesBegan":@(gesture.delaysTouchesBegan),
+                        @"delaysTouchesEnded":@(gesture.delaysTouchesEnded)
+                    }];
+                }
+            }
+            NSMutableArray<UIView *> *pending=[NSMutableArray arrayWithObject:geometryView];
+            while(pending.count) {
+                UIView *view=pending.lastObject;
+                [pending removeLastObject];
+                for(UIGestureRecognizer *gesture in view.gestureRecognizers) {
+                    [recognizers addObject:@{
+                        @"relation":@"subtree",
+                        @"viewClass":NSStringFromClass(view.class)?:@"",
+                        @"gestureClass":NSStringFromClass(gesture.class)?:@"",
+                        @"enabled":@(gesture.enabled),
+                        @"cancelsTouchesInView":@(gesture.cancelsTouchesInView),
+                        @"delaysTouchesBegan":@(gesture.delaysTouchesBegan),
+                        @"delaysTouchesEnded":@(gesture.delaysTouchesEnded)
+                    }];
+                }
+                [pending addObjectsFromArray:view.subviews];
+            }
+            TaskGestureHierarchyProbeLogged=TaskAppendPlacementProbe(@"gnoix-gesture-hierarchy-probe",@{
+                @"controllerClass":NSStringFromClass(controller.class)?:@"",
+                @"geometryViewClass":NSStringFromClass(geometryView.class)?:@"",
+                @"parentClass":NSStringFromClass(geometryView.superview.class)?:@"",
+                @"windowClass":NSStringFromClass(geometryView.window.class)?:@"",
+                @"recognizers":recognizers
+            });
+        }
         _hidden=_view.hidden;_interactive=_view.userInteractionEnabled;
         _accessibilityHidden=_view.accessibilityElementsHidden;
         // Only the foreground guest can own the active responder. Searching the
@@ -359,7 +402,7 @@ static UIImage *TaskIcon(NSDictionary *task) {
 @property(nonatomic) CFTimeInterval lastValidation;
 @property(nonatomic) CGFloat stride;
 @property(nonatomic) CGFloat dragStartPage;
-@property(nonatomic) NSUInteger selectedIndex;
+@property(nonatomic) NSUInteger selectedIndex, activeIndex;
 @property(nonatomic,weak) LCOrbitTaskCard *draggingCard, *reboundingCard;
 @property(nonatomic) CGFloat dragStartOffset;
 @property(nonatomic) BOOL closingTaskInPlace;
@@ -770,7 +813,9 @@ static UIWindow *OverviewWindow;
         if(card!=self.draggingCard&&card!=self.reboundingCard &&
            !CGAffineTransformEqualToTransform(card.transform,card.restingTransform))
             card.transform=card.restingTransform;
-        BOOL focused=card.index==self.selectedIndex;
+        // The browsed page can differ from the guest that is actually running.
+        // Only Gnoix's active session owns the foreground live-surface z-order.
+        BOOL focused=card.index==self.activeIndex;
         CGFloat z=focused?10000:(2+card.index);
         if(card.layer.zPosition!=z)card.layer.zPosition=z;
         if(focused)[self.pages bringSubviewToFront:card];
@@ -1430,7 +1475,12 @@ static UIWindow *OverviewWindow;
     controller.dockIconSize=MIN(50,MAX(24,size));
     controller.dockBottomGap=TaskDockBottomGap();
     controller.iconProvider=provider;
-    for(NSUInteger index=0;index<tasks.count;index++)if([tasks[index][@"active"] boolValue]){controller.selectedIndex=index;break;}
+    controller.activeIndex=NSNotFound;
+    for(NSUInteger index=0;index<tasks.count;index++)if([tasks[index][@"active"] boolValue]){
+        controller.activeIndex=index;
+        controller.selectedIndex=index;
+        break;
+    }
     if(focusToken)for(NSUInteger index=0;index<tasks.count;index++)if([tasks[index][@"token"] isEqual:focusToken]){controller.selectedIndex=index;break;}
     CurrentOverview=controller;OverviewWindow=[[UIWindow alloc] initWithWindowScene:scene];OverviewWindow.accessibilityIdentifier=@"orbit.task.overview";OverviewWindow.backgroundColor=UIColor.clearColor;OverviewWindow.opaque=NO;OverviewWindow.windowLevel=UIWindowLevelNormal+80;OverviewWindow.rootViewController=controller;
     [controller installBackdrop];
