@@ -15,6 +15,7 @@ extern NSUInteger OrbitTestDiskLoads;
 @implementation LCOrbitHost
 + (NSUserDefaults *)hostDefaults { return Defaults; }
 + (BOOL)isHostUI { return YES; }
++ (BOOL)isLCSwitcherHostProcess { return NO; }
 + (NSString *)appGroupPath { return nil; }
 + (NSDictionary *)guestInfo { return nil; }
 + (NSString *)guestIdentifier { return @"storage.status.test"; }
