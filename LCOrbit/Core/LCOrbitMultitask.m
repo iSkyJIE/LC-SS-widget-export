@@ -160,7 +160,7 @@ static NSArray *GnoixPreviewRuntimeInventory(void) {
     // next adapter can target the actual session/window/surface owner safely.
     int count=objc_getClassList(NULL,0);
     if(count<=0)return @[];
-    Class *classes=calloc((size_t)count,sizeof(Class));
+    Class *classes=(Class *)calloc((size_t)count,sizeof(Class));
     if(!classes)return @[];
     count=objc_getClassList(classes,count);
     NSMutableArray *inventory=[NSMutableArray array];
