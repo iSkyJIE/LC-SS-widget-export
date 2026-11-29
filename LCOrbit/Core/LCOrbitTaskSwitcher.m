@@ -805,7 +805,6 @@ static UIWindow *OverviewWindow;
                 @"scale":@(scale),
                 @"layerZ":@(placement.view.layer.zPosition),
                 @"selectedIndex":@(self.selectedIndex),
-                @"activeIndex":@(self.activeIndex),
                 @"cardIndex":@(card.index),
                 @"cardLayerZ":@(card.layer.zPosition),
                 @"taskStates":taskStates
