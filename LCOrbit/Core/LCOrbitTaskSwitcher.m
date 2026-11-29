@@ -142,6 +142,8 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
     self.parent=container;
     container.clipsToBounds=YES;
     [container addSubview:self.view];
+    [self.shadow removeFromSuperview];
+    [container insertSubview:self.shadow belowSubview:self.view];
     self.view.translatesAutoresizingMaskIntoConstraints=YES;
     self.view.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
     self.view.bounds=self.originalBounds;
