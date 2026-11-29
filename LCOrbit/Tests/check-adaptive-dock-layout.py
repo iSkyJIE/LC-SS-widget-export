@@ -79,7 +79,9 @@ assert '[closed.staticPoster removeFromSuperview];' in source
 assert "card.centerIcon.frame=CGRectMake((cardWidth-iconSize)*.5,(cardHeight-iconSize)*.5,iconSize,iconSize);" in source
 assert 'key:@"adaptiveActivePreviewOnly" defaultValue:NO tag:27' in menu
 assert 'case 27:key=@"adaptiveActivePreviewOnly";break;' in menu
-assert "for(NSDictionary *task in CurrentOverview.tasks)if(task[@\"window\"]==window)return YES;" in source
+presenting = source.split("+ (BOOL)isPresentingWindow:(UIViewController *)window {", 1)[1].split("\\n}", 1)[0]
+assert "for(NSDictionary *task in CurrentOverview.tasks)" in presenting
+assert 'task[@"window"]==window||task[@"gnoixPreviewController"]==window' in presenting
 print("Active-only preview option and static-icon ownership: PASS")
 
 # Host-owned icon posters must animate with the overview, otherwise a
