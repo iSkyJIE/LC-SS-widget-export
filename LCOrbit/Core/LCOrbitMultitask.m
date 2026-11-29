@@ -1010,7 +1010,17 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
 + (BOOL)activateTask:(NSDictionary *)handle error:(NSError **)error {
     NSDictionary *task=[self currentTaskMatchingHandle:handle];
     if(!task) return Fail(error,@"这个任务已退出或重新启动，请重新打开任务切换。");
+    BOOL alreadyFocused=NO;
+    if([task[@"native"] boolValue] && [task[@"backend"] isEqual:@"gnoix"]) {
+        // Gnoix's API is explicitly launch-or-toggle: invoking it for the
+        // already focused session minimizes all sessions and returns Home.
+        // Selecting the current card is only a request to leave the overview.
+        NSString *focusedUUID=nil;
+        GnoixRunningUUIDs(&focusedUUID);
+        alreadyFocused=focusedUUID.length && [focusedUUID isEqualToString:task[@"uuid"]];
+    }
     DismissTaskOverview();
+    if(alreadyFocused)return YES;
     if([task[@"native"] boolValue]) {
         if([task[@"backend"] isEqual:@"gnoix"]) {
             id bridge=GnoixBridge();
