@@ -94,6 +94,8 @@ assert 'NSMapTable<UIGestureRecognizer *,NSNumber *> *guestGestures;' in source
 assert '[self suppressGuestGestures];' in source
 suppress = source.split('- (void)suppressGuestGestures {', 1)[1].split('- (void)restore {', 1)[0]
 assert 'gesture.enabled=NO;' in suppress
+assert '[className containsString:@"UIDropShadowView"]' in suppress
+assert '[className containsString:@"GnoixPassthroughOverlayWindow"]' in suppress
 assert 'gesture.enabled=[[self.guestGestures objectForKey:gesture] boolValue];' in source
 assert 'BOOL preserveNativeOrder=self.activePreviewOnly && [self.tasks[card.index][@"backend"] isEqual:@"gnoix"];' in source
 assert 'if(!preserveNativeOrder && card.placement.view.layer.zPosition!=z)' in source
