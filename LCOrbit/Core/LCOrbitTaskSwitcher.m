@@ -249,13 +249,13 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
         _externalConstraints=external;
         [NSLayoutConstraint deactivateConstraints:_externalConstraints];
         _layerInput=[NSMapTable weakToStrongObjectsMapTable];
-        [self suppressLayerInput];
         // Preserve the host-owned floating-card container while preventing the
         // remote guest scene itself from consuming gestures meant for the deck.
         if(_contentView!=_view) {
             _contentView.userInteractionEnabled=NO;
             _contentView.accessibilityElementsHidden=YES;
         }
+        [self suppressLayerInput];
         _view.hidden=NO;_view.alpha=1;_view.clipsToBounds=YES;
         _view.layer.cornerCurve=kCACornerCurveContinuous;
 
