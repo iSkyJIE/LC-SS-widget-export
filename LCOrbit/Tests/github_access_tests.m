@@ -27,6 +27,7 @@ static void *FakeSymbol(void *handle,const char *name) {
 }
 @implementation LCOrbitHost
 + (BOOL)isHostUI { return IsHost; }
++ (BOOL)isLCSwitcherHostProcess { return NO; }
 @end
 static OSStatus FakeCopy(CFDictionaryRef query,CFTypeRef *result) {
     CaptureQuery(query);Reads++;
