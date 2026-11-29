@@ -296,6 +296,97 @@ static id GnoixTryImageGetters(id object,NSArray<NSString *> *members,NSUInteger
     }
     return nil;
 }
+
+static void GnoixAppendLayerInventory(CALayer *layer,NSString *path,NSMutableArray *items,NSUInteger *budget,NSUInteger depth) {
+    if(!layer||!*budget||depth>10)return;
+    (*budget)--;
+    Class host=NSClassFromString(@"CALayerHost");
+    BOOL isHost=host&&[layer isKindOfClass:host];
+    if(isHost||depth==0) {
+        [items addObject:@{@"path":path?:@"",@"class":NSStringFromClass([layer class])?:@"",
+            @"bounds":NSStringFromCGRect(layer.bounds),@"position":NSStringFromCGPoint(layer.position),
+            @"host":@(isHost)}];
+    }
+    NSUInteger index=0;
+    for(CALayer *child in layer.sublayers) {
+        if(!*budget)break;
+        GnoixAppendLayerInventory(child,[NSString stringWithFormat:@"%@/L%lu",path?:@"",(unsigned long)index++],items,budget,depth+1);
+    }
+}
+static void GnoixAppendViewInventory(UIView *view,NSString *path,NSMutableArray *items,NSUInteger *budget,NSUInteger depth) {
+    if(!view||!*budget||depth>8)return;
+    (*budget)--;
+    NSString *viewClass=NSStringFromClass([view class])?:@"";
+    NSString *layerClass=NSStringFromClass([view.layer class])?:@"";
+    NSMutableDictionary *entry=[@{@"path":path?:@"",@"class":viewClass,@"layer":layerClass,
+        @"frame":NSStringFromCGRect(view.frame),@"bounds":NSStringFromCGRect(view.bounds),
+        @"hidden":@(view.hidden),@"alpha":@(view.alpha),@"subviews":@(view.subviews.count)} mutableCopy];
+    if(view.accessibilityIdentifier.length)entry[@"accessibilityIdentifier"]=view.accessibilityIdentifier;
+    if([layerClass containsString:@"Scene"]||[layerClass containsString:@"Host"])entry[@"specialLayer"]=@YES;
+    [items addObject:entry];
+    NSUInteger index=0;
+    for(UIView *child in view.subviews) {
+        if(!*budget)break;
+        GnoixAppendViewInventory(child,[NSString stringWithFormat:@"%@/V%lu",path?:@"",(unsigned long)index++],items,budget,depth+1);
+    }
+}
+static NSArray *GnoixSceneRenderInventory(NSString *targetUUID) {
+    NSMutableArray *inventory=[NSMutableArray array];
+    NSUInteger sceneIndex=0;
+    for(UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if(![scene isKindOfClass:UIWindowScene.class])continue;
+        UIWindowScene *windowScene=(UIWindowScene *)scene;
+        NSMutableDictionary *sceneEntry=[@{
+            @"sceneIndex":@(sceneIndex++),
+            @"sceneClass":NSStringFromClass([scene class])?:@"",
+            @"activationState":@(scene.activationState),
+            @"persistentIdentifier":scene.session.persistentIdentifier?:@"",
+            @"targetUUIDMatchesPersistentIdentifier":@(targetUUID.length&&[scene.session.persistentIdentifier isEqualToString:targetUUID]),
+            @"windows":@(windowScene.windows.count)
+        } mutableCopy];
+        if(windowScene.title.length)sceneEntry[@"title"]=windowScene.title;
+        NSMutableDictionary *userInfo=[NSMutableDictionary dictionary];
+        id rawInfo=scene.session.userInfo;
+        if([rawInfo isKindOfClass:NSDictionary.class]) {
+            [rawInfo enumerateKeysAndObjectsUsingBlock:^(id key,id value,BOOL *stop) {
+                NSString *name=[key isKindOfClass:NSString.class]?key:@"";
+                NSString *lower=name.lowercaseString;
+                if([lower containsString:@"uuid"]||[lower containsString:@"session"]||
+                   [lower containsString:@"task"]||[lower containsString:@"data"]||
+                   [lower containsString:@"identifier"]) {
+                    if([value isKindOfClass:NSString.class]||[value isKindOfClass:NSNumber.class])
+                        userInfo[name]=value;
+                }
+            }];
+        }
+        if(userInfo.count)sceneEntry[@"sessionUserInfo"]=userInfo;
+        NSMutableArray *windowEntries=[NSMutableArray array];
+        NSUInteger windowIndex=0;
+        for(UIWindow *window in windowScene.windows) {
+            NSMutableDictionary *windowEntry=[@{
+                @"windowIndex":@(windowIndex++),
+                @"class":NSStringFromClass([window class])?:@"",
+                @"frame":NSStringFromCGRect(window.frame),
+                @"bounds":NSStringFromCGRect(window.bounds),
+                @"hidden":@(window.hidden),@"alpha":@(window.alpha),
+                @"level":@(window.windowLevel),
+                @"rootController":window.rootViewController?NSStringFromClass([window.rootViewController class]):@"none"
+            } mutableCopy];
+            if(window.accessibilityIdentifier.length)windowEntry[@"accessibilityIdentifier"]=window.accessibilityIdentifier;
+            NSMutableArray *views=[NSMutableArray array];NSUInteger viewBudget=90;
+            GnoixAppendViewInventory(window.rootViewController.isViewLoaded?window.rootViewController.view:nil,@"root",&views,&viewBudget,0);
+            windowEntry[@"viewTree"]=views;
+            NSMutableArray *layers=[NSMutableArray array];NSUInteger layerBudget=160;
+            GnoixAppendLayerInventory(window.rootViewController.isViewLoaded?window.rootViewController.view.layer:nil,@"root",&layers,&layerBudget,0);
+            if(layers.count)windowEntry[@"layerTree"]=layers;
+            [windowEntries addObject:windowEntry];
+        }
+        sceneEntry[@"windowDetails"]=windowEntries;
+        [inventory addObject:sceneEntry];
+    }
+    return inventory;
+}
+
 static BOOL GnoixPreviewProbeLogged=NO;
 static id GnoixPreviewImage(NSString *uuid) {
     if(!uuid.length)return nil;
@@ -316,6 +407,7 @@ static id GnoixPreviewImage(NSString *uuid) {
             @"bridgeRuntimeMembers":GnoixRuntimeMemberNames(bridge?[bridge class]:Nil),
             @"sessionRuntimeMembers":GnoixRuntimeMemberNames(matched?[matched class]:Nil),
             @"runtimePreviewInventory":GnoixPreviewRuntimeInventory(),
+            @"sceneRenderInventory":GnoixSceneRenderInventory(uuid),
             @"directImageSelectors":direct
         };
         Class logger=NSClassFromString(@"LCOrbitLog");
