@@ -132,12 +132,14 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
 @property(nonatomic,copy) CALayerCornerCurve cornerCurve;
 @property(nonatomic,strong) UIView *firstResponder;
 @property(nonatomic,strong) NSMapTable<CALayer *,NSNumber *> *layerInput;
+@property(nonatomic,strong) NSMapTable<UIGestureRecognizer *,NSNumber *> *guestGestures;
 @property(nonatomic) BOOL hidden, interactive, accessibilityHidden;
 @property(nonatomic) BOOL contentInteractive, contentAccessibilityHidden;
 - (instancetype)initWithController:(UIViewController *)controller;
 - (void)restore;
 - (void)restoreConstraints;
 - (void)suppressLayerInput;
+- (void)suppressGuestGestures;
 @end
 @implementation LCOrbitTaskPlacement
 - (instancetype)initWithController:(UIViewController *)controller {
@@ -249,6 +251,7 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
         _externalConstraints=external;
         [NSLayoutConstraint deactivateConstraints:_externalConstraints];
         _layerInput=[NSMapTable weakToStrongObjectsMapTable];
+        _guestGestures=[NSMapTable weakToStrongObjectsMapTable];
         // Preserve the host-owned floating-card container while preventing the
         // remote guest scene itself from consuming gestures meant for the deck.
         if(_contentView!=_view) {
@@ -256,6 +259,7 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
             _contentView.accessibilityElementsHidden=YES;
         }
         [self suppressLayerInput];
+        [self suppressGuestGestures];
         _view.hidden=NO;_view.alpha=1;_view.clipsToBounds=YES;
         _view.layer.cornerCurve=kCACornerCurveContinuous;
 
@@ -289,8 +293,27 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
         });
     }
 }
+- (void)suppressGuestGestures {
+    // Gnoix attaches pan/pinch recognizers to its floating card and hosted
+    // scene descendants. They resize or scroll the guest when a finger moves
+    // over a task preview. The overview owns card gestures while it is open.
+    if(!self.guestGestures)self.guestGestures=[NSMapTable weakToStrongObjectsMapTable];
+    NSMutableArray<UIView *> *pending=[NSMutableArray arrayWithObject:self.view];
+    while(pending.count) {
+        UIView *view=pending.lastObject;
+        [pending removeLastObject];
+        for(UIGestureRecognizer *gesture in view.gestureRecognizers) {
+            if(![self.guestGestures objectForKey:gesture])
+                [self.guestGestures setObject:@(gesture.enabled) forKey:gesture];
+            gesture.enabled=NO;
+        }
+        [pending addObjectsFromArray:view.subviews];
+    }
+}
 - (void)restore {
     [self.shadow removeFromSuperview];
+    for(UIGestureRecognizer *gesture in self.guestGestures)
+        gesture.enabled=[[self.guestGestures objectForKey:gesture] boolValue];
     self.view.hidden=self.hidden;self.view.userInteractionEnabled=self.interactive;
     self.view.accessibilityElementsHidden=self.accessibilityHidden;
     if(self.contentView && self.contentView!=self.view) {
@@ -905,7 +928,9 @@ static UIWindow *OverviewWindow;
         if(card.placement) {
             // For Gnoix this is the actual floating-card ancestor in its
             // passthrough window, not merely the nested scene controller view.
-            if(card.placement.view.layer.zPosition!=z)card.placement.view.layer.zPosition=z;
+            BOOL preserveNativeOrder=self.activePreviewOnly && [self.tasks[card.index][@"backend"] isEqual:@"gnoix"];
+            if(!preserveNativeOrder && card.placement.view.layer.zPosition!=z)
+                card.placement.view.layer.zPosition=z;
             card.placement.view.layer.masksToBounds=YES;
         }
         if(card.staticPoster && card.staticPoster.layer.zPosition!=z)
@@ -1436,6 +1461,7 @@ static UIWindow *OverviewWindow;
     for(LCOrbitTaskPlacement *placement in self.placements) {
         if(TaskUsesPiP(placement.controller)||placement.view.superview!=placement.parent){[LCOrbitTaskSwitcher dismiss];return;}
         [placement suppressLayerInput];
+        [placement suppressGuestGestures];
     }
     if(native) {
         for(LCOrbitTaskCard *card in self.cards) {
