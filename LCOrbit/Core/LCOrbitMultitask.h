@@ -20,6 +20,8 @@ FOUNDATION_EXPORT NSString *const LCOrbitMultitaskConfigurationChangedNotificati
 + (NSInteger)taskSwitcherPresentation;
 + (BOOL)setTaskSwitcherPresentation:(NSInteger)presentation error:(NSError * _Nullable * _Nullable)error;
 + (BOOL)usesNativeTaskWindows;
+// Native task backends include LC adaptive scenes and independent Gnoix sessions.
++ (BOOL)usesNativeTaskBackend;
 // Immutable exact-task handles. Tokens prevent old cards from targeting a restarted task.
 + (NSArray<NSDictionary *> *)runningTasks;
 + (NSArray<NSDictionary *> *)runningTasksForApps:(NSArray<NSDictionary *> *)apps;

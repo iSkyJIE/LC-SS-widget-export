@@ -12,8 +12,30 @@ static NSString *ContainerOwner;
 static NSArray *Inventory;
 static NSUInteger AutomaticRefreshes;
 static BOOL NativeSupported;
+static BOOL GnoixAvailable;
+static NSArray *GnoixRunning=@[];
+static NSString *GnoixFocused;
 static NSMutableDictionary *NativeTask;
 static NSUInteger NativeLaunches, NativeActivations, NativeCloses, NativeHomes;
+@interface GnoixMultitaskBridge : NSObject
++ (instancetype)shared;
+- (NSArray *)runningSessionUUIDs;
+- (NSString *)focusedSessionUUID;
+- (void)launchOrToggleAppWithFolderName:(NSString *)folder dataUUID:(NSString *)uuid;
+- (void)minimizeAllSessions;
+@end
+@implementation GnoixMultitaskBridge
++ (instancetype)shared { static GnoixMultitaskBridge *bridge;static dispatch_once_t once;dispatch_once(&once,^{bridge=[self new];});return bridge; }
+- (BOOL)respondsToSelector:(SEL)selector {
+    if(!GnoixAvailable && (selector==@selector(launchOrToggleAppWithFolderName:dataUUID:) ||
+       selector==@selector(minimizeAllSessions))) return NO;
+    return [super respondsToSelector:selector];
+}
+- (NSArray *)runningSessionUUIDs { return GnoixRunning; }
+- (NSString *)focusedSessionUUID { return GnoixFocused; }
+- (void)launchOrToggleAppWithFolderName:(NSString *)folder dataUUID:(NSString *)uuid { }
+- (void)minimizeAllSessions { }
+@end
 @interface MultitaskWindowManager : NSObject @end
 @implementation MultitaskWindowManager
 + (BOOL)respondsToSelector:(SEL)selector {
@@ -462,6 +484,19 @@ int main(void) {
             Expect(![bridge usesAdaptiveSwitcher] && ![bridge usesSystemMenu],@"selecting legacy bead mode exits adaptive routing");
             NativeSupported=NO;[Defaults setInteger:0 forKey:@"LCMultitaskMode"];
         }
+        // Independent host sessions are native tasks even though they do not
+        // install LC decorated-window hooks. The overview gate must accept them.
+        GnoixAvailable=YES;GnoixRunning=@[@"a"];GnoixFocused=@"a";
+        [bridge setUseAdaptiveSwitcher:YES error:&error];
+        Expect([bridge usesNativeTaskBackend] && ![bridge usesNativeTaskWindows],
+            @"independent Gnoix host is recognized as a native task backend");
+        Expect(![bridge isManagingWindows] && [bridge isEnabled],
+            @"Gnoix native sessions do not require LC virtual-window management");
+        NSArray *gnoixTasks=[bridge runningTasksForApps:@[a,b]];
+        Expect(gnoixTasks.count==1 && [gnoixTasks.firstObject[@"backend"] isEqual:@"gnoix"] &&
+            [gnoixTasks.firstObject[@"native"] boolValue] && [gnoixTasks.firstObject[@"active"] boolValue],
+            @"Gnoix running session is enumerated as an active native task");
+        GnoixAvailable=NO;GnoixRunning=@[];GnoixFocused=nil;
         NSString *config=[[LCOrbitStorage rootPath] stringByAppendingPathComponent:@"config.json"];
         NSData *savedConfig=[NSData dataWithContentsOfFile:config];
         [@"invalid JSON" writeToFile:config atomically:YES encoding:NSUTF8StringEncoding error:nil];

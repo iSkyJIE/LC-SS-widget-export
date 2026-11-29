@@ -207,6 +207,11 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
         ([self usesAdaptiveSwitcher]?![self usesNativeTaskWindows]:[SharedDefaults() integerForKey:@"LCMultitaskMode"]==0);
 }
 + (BOOL)usesAdaptiveSwitcher { return [[LCOrbitStorage preferences] integerForKey:SwitcherModeKey]==2; }
++ (BOOL)usesNativeTaskBackend {
+    // Gnoix sessions are native tasks too, but deliberately do not use LC's
+    // decorated-window manager and therefore never satisfy isManagingWindows.
+    return UsesGnoixBackend() || [self usesNativeTaskWindows];
+}
 + (BOOL)usesNativeTaskWindows {
     if(![self usesAdaptiveSwitcher]||[self taskSwitcherPresentation]!=1) return NO;
     Class manager=NativeManager();

@@ -1189,7 +1189,7 @@ static UIWindow *OverviewWindow;
 }
 - (void)validateTasks:(CADisplayLink *)link {
     if(self.restoring||link.timestamp-self.lastValidation<.8)return;self.lastValidation=link.timestamp;
-    BOOL native=[LCOrbitMultitask usesNativeTaskWindows];
+    BOOL native=[LCOrbitMultitask usesNativeTaskBackend];
     if(![LCOrbitMultitask usesAdaptiveSwitcher]||[LCOrbitMultitask usesSystemMenu]||
        (!native&&![LCOrbitMultitask isManagingWindows])||
        !CGRectEqualToRect(self.hostScene.coordinateSpace.bounds,self.sceneBounds)){[LCOrbitTaskSwitcher dismiss];return;}
@@ -1238,7 +1238,7 @@ static UIWindow *OverviewWindow;
           iconProvider:(LCOrbitTaskDockIconProvider)provider launchHandler:(void (^)(NSDictionary *))handler
            focusToken:(NSString *)focusToken excludedToken:(NSString *)excludedToken
           restoredDock:(BOOL)restoredDock error:(NSError **)error {
-    BOOL native=[LCOrbitMultitask usesNativeTaskWindows];
+    BOOL native=[LCOrbitMultitask usesNativeTaskBackend];
     // A scene can remain visible while UIKit temporarily marks it
     // foreground-inactive (for example during an overlay/scene transition).
     // It is still a valid presentation target; only a background/disconnected
