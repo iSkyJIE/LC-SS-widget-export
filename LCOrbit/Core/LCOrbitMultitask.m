@@ -85,6 +85,7 @@ static id GnoixReadObject(id object,NSString *key) {
     @try { return ((id(*)(id,SEL))objc_msgSend)(object,selector); }
     @catch(__unused NSException *exception) { return nil; }
 }
+static BOOL GnoixSessionMatchesUUID(id session,NSString *uuid);
 static id GnoixSessionForUUID(id bridge,NSString *uuid,NSArray **allSessions) {
     for(NSString *key in @[@"runningSessions",@"sessions",@"sessionObjects",@"activeSessions",@"taskSessions"]) {
         id value=GnoixReadObject(bridge,key);
