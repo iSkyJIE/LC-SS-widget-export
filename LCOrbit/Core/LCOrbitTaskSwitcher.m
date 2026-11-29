@@ -106,6 +106,7 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
     (*budget)--;
     NSString *cls=NSStringFromClass(layer.class)?:@"";
     BOOL supportsHitTesting=[layer respondsToSelector:NSSelectorFromString(@"allowsHitTesting")];
+    BOOL remoteLayer=[cls containsString:@"Host"]||[cls containsString:@"Context"]||[cls containsString:@"Scene"];
     NSMutableDictionary *entry=[@{
         @"path":path?:@"",
         @"class":cls,
@@ -115,8 +116,23 @@ static void TaskAppendRemoteLayerProbe(CALayer *layer,NSString *path,NSMutableAr
     } mutableCopy];
     if(supportsHitTesting)
         entry[@"allowsHitTesting"]=@(((BOOL(*)(id,SEL))objc_msgSend)(layer,NSSelectorFromString(@"allowsHitTesting")));
-    if([cls containsString:@"Host"]||[cls containsString:@"Context"]||[cls containsString:@"Scene"])
-        entry[@"remoteOrSceneLayer"]=@YES;
+    if(remoteLayer||depth==0) {
+        entry[@"remoteOrSceneLayer"]=@(remoteLayer);
+        entry[@"frame"]=NSStringFromCGRect(layer.frame);
+        entry[@"position"]=NSStringFromCGPoint(layer.position);
+        entry[@"anchorPoint"]=NSStringFromCGPoint(layer.anchorPoint);
+        entry[@"transform"]=NSStringFromCATransform3D(layer.transform);
+        entry[@"sublayerTransform"]=NSStringFromCATransform3D(layer.sublayerTransform);
+        entry[@"hidden"]=@(layer.hidden);
+        entry[@"opacity"]=@(layer.opacity);
+        entry[@"masksToBounds"]=@(layer.masksToBounds);
+        CALayer *presentation=(CALayer *)layer.presentationLayer;
+        if(presentation) {
+            entry[@"presentationBounds"]=NSStringFromCGRect(presentation.bounds);
+            entry[@"presentationPosition"]=NSStringFromCGPoint(presentation.position);
+            entry[@"presentationTransform"]=NSStringFromCATransform3D(presentation.transform);
+        }
+    }
     [items addObject:entry];
     NSUInteger index=0;
     for(CALayer *child in layer.sublayers) {
@@ -526,13 +542,18 @@ static void TaskAppendLivePreviewProbe(LCOrbitTaskCard *card,NSDictionary *task,
     TaskLivePreviewProbeLastAt=now;
     LCOrbitTaskPlacement *placement=card.placement;
     NSMutableDictionary *details=[@{
-        @"probeVersion":@1,@"phase":@"periodic-live-preview",
+        @"probeVersion":@2,@"phase":@"periodic-live-preview",
         @"uuid":task[@"uuid"]?:@"",@"active":@([task[@"active"] boolValue]),
         @"activePreviewOnly":@(activeOnly),@"cardIndex":@(card.index),
         @"cardFrame":NSStringFromCGRect(card.frame),@"cardBounds":NSStringFromCGRect(card.bounds),
         @"cardTransform":NSStringFromCGAffineTransform(card.transform),
         @"previewFrame":NSStringFromCGRect(card.preview.frame),@"previewBounds":NSStringFromCGRect(card.preview.bounds),
         @"previewTransform":NSStringFromCGAffineTransform(card.preview.transform),
+        @"previewClipsToBounds":@(card.preview.clipsToBounds),
+        @"touchShieldFrame":NSStringFromCGRect(card.touchShield.frame),
+        @"touchShieldBounds":NSStringFromCGRect(card.touchShield.bounds),
+        @"touchShieldHidden":@(card.touchShield.hidden),
+        @"touchShieldInteractionEnabled":@(card.touchShield.userInteractionEnabled),
         @"pagesOffset":NSStringFromCGPoint(pages.contentOffset),@"pagesBounds":NSStringFromCGRect(pages.bounds),
         @"placementClass":NSStringFromClass(placement.view.class)?:@"",
         @"placementFrame":NSStringFromCGRect(placement.view.frame),@"placementBounds":NSStringFromCGRect(placement.view.bounds),
@@ -593,11 +614,27 @@ static void TaskAppendLivePreviewProbe(LCOrbitTaskCard *card,NSDictionary *task,
         [pending addObjectsFromArray:view.subviews];
     }
     NSUInteger ancestorDepth=0;
-    for(UIView *ancestor=placement.view.superview;ancestor&&ancestorDepth<8;ancestor=ancestor.superview,ancestorDepth++)
+    for(UIView *ancestor=placement.view.superview;ancestor&&ancestorDepth<8;ancestor=ancestor.superview,ancestorDepth++) {
+        if([ancestor isKindOfClass:UIScrollView.class]) {
+            UIScrollView *scroll=(UIScrollView *)ancestor;
+            [scrolls addObject:@{
+                @"relation":@"ancestor",@"depth":@(ancestorDepth),
+                @"class":NSStringFromClass(ancestor.class)?:@"",
+                @"frame":NSStringFromCGRect(ancestor.frame),@"bounds":NSStringFromCGRect(ancestor.bounds),
+                @"contentSize":NSStringFromCGSize(scroll.contentSize),
+                @"contentOffset":NSStringFromCGPoint(scroll.contentOffset),
+                @"zoomScale":@(scroll.zoomScale),@"minimumZoomScale":@(scroll.minimumZoomScale),
+                @"maximumZoomScale":@(scroll.maximumZoomScale),
+                @"scrollEnabled":@(scroll.scrollEnabled),
+                @"panEnabled":@(scroll.panGestureRecognizer.enabled),
+                @"pinchEnabled":@(scroll.pinchGestureRecognizer.enabled)
+            }];
+        }
         for(UIGestureRecognizer *gesture in ancestor.gestureRecognizers)
             [gestures addObject:@{@"relation":@"ancestor",@"depth":@(ancestorDepth),
                 @"viewClass":NSStringFromClass(ancestor.class)?:@"",@"gestureClass":NSStringFromClass(gesture.class)?:@"",
                 @"enabled":@(gesture.enabled),@"state":@(gesture.state)}];
+    }
     NSMutableArray *remoteLayers=[NSMutableArray array];NSUInteger layerBudget=180;
     TaskAppendRemoteLayerProbe(placement.view.layer,@"placement",remoteLayers,&layerBudget,0);
     details[@"scrollViews"]=scrolls;details[@"gestureRecognizers"]=gestures;details[@"remoteLayers"]=remoteLayers;
