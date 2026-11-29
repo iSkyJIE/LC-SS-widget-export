@@ -458,6 +458,19 @@ static NSArray *GnoixSceneRenderInventory(NSString *targetUUID) {
 static NSArray *GnoixSceneRenderInventory(NSString *targetUUID) { return @[]; }
 #endif
 
+static BOOL GnoixAppendProbeEvent(NSString *event,NSDictionary *details) {
+    Class logger=NSClassFromString(@"LCOrbitLog");
+    SEL append=NSSelectorFromString(@"appendEvent:details:kind:");
+    if(logger&&[logger respondsToSelector:append]) {
+        BOOL written=((BOOL(*)(id,SEL,id,id,id))objc_msgSend)(logger,append,event,details,@"runtime");
+        if(written)return YES;
+        NSLog(@"[LCFloatingMenu] Gnoix diagnostic event %@ could not be persisted; logPath=%@",
+              event,((id(*)(id,SEL,id))objc_msgSend)(logger,NSSelectorFromString(@"pathForKind:"),@"runtime"));
+        return NO;
+    }
+    NSLog(@"[LCFloatingMenu] Gnoix diagnostic event %@: %@",event,details);
+    return NO;
+}
 static BOOL GnoixPreviewProbeLogged=NO;
 static id GnoixPreviewImage(NSString *uuid) {
     if(!uuid.length)return nil;
@@ -468,8 +481,9 @@ static id GnoixPreviewImage(NSString *uuid) {
     NSArray *directNames=@[@"previewImageForSessionUUID:",@"snapshotForSessionUUID:",@"sessionPreviewForUUID:"];
     for(NSString *name in directNames)if([bridge respondsToSelector:NSSelectorFromString(name)])[direct addObject:name];
     if(!GnoixPreviewProbeLogged) {
-        GnoixPreviewProbeLogged=YES;
         NSDictionary *probe=@{
+            @"probeVersion":@2,
+            @"probeTrigger":@"task-list-preview-resolution",
             @"bridgeClass":bridge?NSStringFromClass([bridge class]):@"none",
             @"sessionCollection":@(sessions!=nil),@"sessionCount":@(sessions.count),
             @"sessionCollectionClass":sessions.count?NSStringFromClass([sessions.firstObject class]):@"none",
@@ -481,11 +495,7 @@ static id GnoixPreviewImage(NSString *uuid) {
             @"sceneRenderInventory":GnoixSceneRenderInventory(uuid),
             @"directImageSelectors":direct
         };
-        Class logger=NSClassFromString(@"LCOrbitLog");
-        SEL append=NSSelectorFromString(@"appendEvent:details:kind:");
-        if([logger respondsToSelector:append])
-            ((void(*)(id,SEL,id,id,id))objc_msgSend)(logger,append,@"gnoix-preview-probe",probe,@"runtime");
-        else NSLog(@"[LCFloatingMenu] Gnoix preview probe: %@",probe);
+        GnoixPreviewProbeLogged=GnoixAppendProbeEvent(@"gnoix-preview-probe",probe);
     }
     if(matched) {
         for(NSString *key in @[@"livePreviewImage",@"previewImage",@"snapshotImage",@"screenshot",@"snapshot",@"thumbnail",@"preview",@"appSnapshot",@"windowSnapshot",@"taskSnapshot",@"image",@"contents",@"layer",@"window",@"view",@"surface",@"contentView"]) {
@@ -563,8 +573,9 @@ static NSArray<NSString *> *GnoixRunningUUIDs(NSString **focusedUUID) {
         if(uuid)[valid addObject:uuid];
     }
     if(!GnoixSessionSourceProbeLogged) {
-        GnoixSessionSourceProbeLogged=YES;
         NSDictionary *probe=@{
+            @"probeVersion":@2,
+            @"probeTrigger":@"running-task-enumeration",
             @"source":source,
             @"bridgeClass":bridge?NSStringFromClass([bridge class]):@"none",
             @"collectionClass":raw?NSStringFromClass([raw class]):@"none",
@@ -574,11 +585,7 @@ static NSArray<NSString *> *GnoixRunningUUIDs(NSString **focusedUUID) {
             @"focusedUUIDAvailable":@(focusedValue.length>0),
             @"bridgeRuntimeMembers":GnoixRuntimeMemberNames(bridge?[bridge class]:Nil)
         };
-        Class logger=NSClassFromString(@"LCOrbitLog");
-        SEL append=NSSelectorFromString(@"appendEvent:details:kind:");
-        if([logger respondsToSelector:append])
-            ((void(*)(id,SEL,id,id,id))objc_msgSend)(logger,append,@"gnoix-session-source-probe",probe,@"runtime");
-        else NSLog(@"[LCFloatingMenu] Gnoix session source probe: %@",probe);
+        GnoixSessionSourceProbeLogged=GnoixAppendProbeEvent(@"gnoix-session-source-probe",probe);
     }
     return valid.array;
 }
@@ -876,7 +883,12 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     if(UsesGnoixBackend()) {
         NSString *focused=nil;
         NSArray<NSString *> *running=GnoixRunningUUIDs(&focused);
+        // Probe the first real running session even when the app inventory does
+        // not contain a matching UUID. The scene/presenter tree is independent
+        // of the app-list projection and must not be gated by a card match.
+        id firstRunningPreview=running.count?GnoixPreviewImage(running.firstObject):nil;
         NSSet *runningSet=[NSSet setWithArray:running];
+        NSUInteger matchedGuestCount=0;
         for(NSDictionary *guest in inventory) {
             NSString *uuid=[guest[@"uuid"] isKindOfClass:NSString.class]?guest[@"uuid"]:@"";
             if(!uuid.length || ![runningSet containsObject:uuid] || [guest[@"builtin"] boolValue] ||
@@ -885,11 +897,22 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
             task[@"native"]=@YES;
             task[@"backend"]=@"gnoix";
             task[@"active"]=@([uuid isEqualToString:focused]);
-            id preview=GnoixPreviewImage(uuid);
+            matchedGuestCount++;
+            id preview=[uuid isEqualToString:running.firstObject] ? firstRunningPreview : GnoixPreviewImage(uuid);
             if(preview)task[@"nativePreviewImage"]=preview;
             task[@"token"]=[NSString stringWithFormat:@"gnoix-native:%@:%@",uuid,guest[@"identity"]?:guest[@"path"]?:@""];
             [tasks addObject:task];
         }
+        GnoixAppendProbeEvent(@"gnoix-task-inventory-probe",@{
+            @"probeVersion":@2,
+            @"inventoryCount":@(inventory.count),
+            @"runningUUIDCount":@(running.count),
+            @"matchedGuestCount":@(matchedGuestCount),
+            @"taskCount":@(tasks.count),
+            @"previewResolvedForFirstRunningSession":@(firstRunningPreview!=nil),
+            @"activeUUIDAvailable":@(focused.length>0),
+            @"hostBundleIdentifier":NSBundle.mainBundle.bundleIdentifier?:@""
+        });
         return tasks;
     }
     for(LCOrbitTaskWindow *entry in [TaskWindows copy]) {
