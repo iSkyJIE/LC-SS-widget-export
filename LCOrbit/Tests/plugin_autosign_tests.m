@@ -15,6 +15,7 @@ static NSString *Destination;
 
 @implementation LCOrbitHost
 + (BOOL)isHostUI { return Host; }
++ (BOOL)isLCSwitcherHostProcess { return NO; }
 + (NSUserDefaults *)hostDefaults { return NSUserDefaults.standardUserDefaults; }
 @end
 
