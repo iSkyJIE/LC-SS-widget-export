@@ -1587,11 +1587,17 @@ static UIWindow *OverviewWindow;
     controller.dockIconSize=MIN(50,MAX(24,size));
     controller.dockBottomGap=TaskDockBottomGap();
     controller.iconProvider=provider;
-    for(NSUInteger index=0;index<tasks.count;index++)if([tasks[index][@"active"] boolValue]){
-        controller.selectedIndex=index;
-        break;
+    // Gnoix's running-session array is already in native task-stack order.
+    // Do not move the focused session to the deck's focal/front position in
+    // active-preview-only mode; the first native task remains the stack anchor.
+    if(!(native&&activePreviewOnly)) {
+        for(NSUInteger index=0;index<tasks.count;index++)if([tasks[index][@"active"] boolValue]){
+            controller.selectedIndex=index;
+            break;
+        }
+        if(focusToken)for(NSUInteger index=0;index<tasks.count;index++)
+            if([tasks[index][@"token"] isEqual:focusToken]){controller.selectedIndex=index;break;}
     }
-    if(focusToken)for(NSUInteger index=0;index<tasks.count;index++)if([tasks[index][@"token"] isEqual:focusToken]){controller.selectedIndex=index;break;}
     CurrentOverview=controller;OverviewWindow=[[UIWindow alloc] initWithWindowScene:scene];OverviewWindow.accessibilityIdentifier=@"orbit.task.overview";OverviewWindow.backgroundColor=UIColor.clearColor;OverviewWindow.opaque=NO;OverviewWindow.windowLevel=UIWindowLevelNormal+80;OverviewWindow.rootViewController=controller;
     [controller installBackdrop];
     OverviewWindow.hidden=NO;[controller.view setNeedsLayout];[controller.view layoutIfNeeded];
