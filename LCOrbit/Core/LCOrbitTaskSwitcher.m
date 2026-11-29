@@ -772,6 +772,24 @@ static UIWindow *OverviewWindow;
         placement.shadow.layer.zPosition=placement.view.layer.zPosition-.01;
         placement.shadow.alpha=placement.view.alpha;
         if(!TaskPlacementProbeLogged) {
+            NSMutableArray<NSDictionary *> *taskStates=[NSMutableArray array];
+            for(NSUInteger taskIndex=0;taskIndex<self.tasks.count && taskIndex<self.cards.count;taskIndex++) {
+                NSDictionary *task=self.tasks[taskIndex];
+                LCOrbitTaskCard *taskCard=self.cards[taskIndex];
+                LCOrbitTaskPlacement *taskPlacement=taskCard.placement;
+                UIView *taskParent=taskPlacement.parent;
+                NSUInteger siblingIndex=taskParent?[taskParent.subviews indexOfObjectIdenticalTo:taskPlacement.view]:NSNotFound;
+                [taskStates addObject:@{
+                    @"index":@(taskIndex),
+                    @"uuid":task[@"uuid"]?:@"",
+                    @"active":@([task[@"active"] boolValue]),
+                    @"cardLayerZ":@(taskCard.layer.zPosition),
+                    @"liveLayerZ":@(taskPlacement.view.layer.zPosition),
+                    @"liveWindowLevel":@(taskPlacement.view.window.windowLevel),
+                    @"parentClass":NSStringFromClass(taskParent.class)?:@"",
+                    @"parentSubviewIndex":@(siblingIndex)
+                }];
+            }
             TaskPlacementProbeLogged=TaskAppendPlacementProbe(@"gnoix-overview-placement",@{
                 @"controllerClass":NSStringFromClass(placement.controller.class)?:@"",
                 @"geometryViewClass":NSStringFromClass(placement.view.class)?:@"",
@@ -783,8 +801,10 @@ static UIWindow *OverviewWindow;
                 @"scale":@(scale),
                 @"layerZ":@(placement.view.layer.zPosition),
                 @"selectedIndex":@(self.selectedIndex),
+                @"activeIndex":@(self.activeIndex),
                 @"cardIndex":@(card.index),
-                @"cardLayerZ":@(card.layer.zPosition)
+                @"cardLayerZ":@(card.layer.zPosition),
+                @"taskStates":taskStates
             });
         }
     }
