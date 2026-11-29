@@ -87,6 +87,18 @@ assert "for(NSDictionary *task in CurrentOverview.tasks)" in presenting
 assert 'task[@"window"]==window||task[@"gnoixPreviewController"]==window' in presenting
 print("Active-only preview option and static-icon ownership: PASS")
 
+# Gnoix native task cards keep their host-owned z-order. The guest scene
+# and its descendants must not consume card-drag / pinch gestures while the
+# overview is active; every recognizer is restored when the overview closes.
+assert 'NSMapTable<UIGestureRecognizer *,NSNumber *> *guestGestures;' in source
+assert '[self suppressGuestGestures];' in source
+suppress = source.split('- (void)suppressGuestGestures {', 1)[1].split('- (void)restore {', 1)[0]
+assert 'gesture.enabled=NO;' in suppress
+assert 'gesture.enabled=[[self.guestGestures objectForKey:gesture] boolValue];' in source
+assert 'BOOL preserveNativeOrder=self.activePreviewOnly && [self.tasks[card.index][@"backend"] isEqual:@"gnoix"];' in source
+assert 'if(!preserveNativeOrder && card.placement.view.layer.zPosition!=z)' in source
+print("Gnoix native card z-order and guest gesture isolation: PASS")
+
 # Host-owned icon posters must animate with the overview, otherwise a
 # plain pages.alpha dismissal leaves static cards visible on top of the app.
 assert "TaskFadeInLayer(other.staticPoster.layer,.045*step);" in source
