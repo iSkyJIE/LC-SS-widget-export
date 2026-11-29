@@ -898,13 +898,17 @@ static UIWindow *OverviewWindow;
         if(CGRectIsNull(frame)||CGRectIsEmpty(frame))continue;
         CGSize source=placement.view.bounds.size;
         if(source.width<=0||source.height<=0||CGRectIsEmpty(frame))continue;
-        // Keep the remote scene's aspect ratio. Independent X/Y scaling makes
-        // the hosted CALayerHost visibly breathe when the card is transformed.
-        CGFloat scale=MIN(frame.size.width/source.width,frame.size.height/source.height);
+        // The hosted scene follows the card's position, but its content scale
+        // must not follow the card's transient deck/pan transform. Derive scale
+        // only from the preview's untransformed layout bounds. This keeps the
+        // live surface stable while cards swipe, stack, or rebound, while a real
+        // layout resize (including Duo fold/unfold) still recalculates the fit.
+        CGSize previewSize=card.preview.bounds.size;
+        CGFloat scale=MIN(previewSize.width/source.width,previewSize.height/source.height);
         if(!isfinite(scale)||scale<=0)continue;
         placement.view.transform=CGAffineTransformMakeScale(scale,scale);
         placement.view.center=CGPointMake(CGRectGetMidX(frame),CGRectGetMidY(frame));
-        CGFloat radius=card.preview.layer.cornerRadius/MAX(.01,scale)*fabs(card.transform.a);
+        CGFloat radius=card.preview.layer.cornerRadius/MAX(.01,scale);
         placement.view.layer.cornerRadius=radius;
         CGRect shadowBounds=(CGRect){CGPointZero,source};
         if(!CGRectEqualToRect(placement.shadow.bounds,shadowBounds)||fabs(placement.shadowRadius-radius)>.5) {
