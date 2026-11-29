@@ -441,7 +441,7 @@ static NSArray *GnoixSceneRenderInventory(NSString *targetUUID) {
             GnoixAppendViewInventory(window.rootViewController.isViewLoaded?window.rootViewController.view:nil,@"root",views,&viewBudget,0);
             windowEntry[@"viewTree"]=views;
             NSMutableArray *controllers=[NSMutableArray array];NSUInteger controllerBudget=60;
-            GnoixAppendControllerInventory(window.rootViewController,@"rootVC",&controllers,&controllerBudget,0);
+            GnoixAppendControllerInventory(window.rootViewController,@"rootVC",controllers,&controllerBudget,0);
             windowEntry[@"controllerTree"]=controllers;
             NSMutableArray *layers=[NSMutableArray array];NSUInteger layerBudget=160;
             GnoixAppendLayerInventory(window.rootViewController.isViewLoaded?window.rootViewController.view.layer:nil,@"root",layers,&layerBudget,0);
