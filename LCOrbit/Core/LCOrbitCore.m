@@ -142,7 +142,10 @@ __attribute__((constructor)) static void LCOrbitEntry(void) {
     SEL start=NSSelectorFromString(@"startInLiveProcess");
     if(diagnostics && [diagnostics respondsToSelector:start])
         ((void(*)(id,SEL))objc_msgSend)(diagnostics,start);
-    if([LCOrbitHost isLiveProcess]) return;
+    // Gnoix may expose LiveProcess compatibility metadata from its host UI.
+    // Host detection is authoritative: only suppress the isolated child process.
+    BOOL hostUI=[LCOrbitHost isHostUI];
+    if([LCOrbitHost isLiveProcess] && !hostUI) return;
     NSLog(@"[LCFloatingMenu] constructor loaded bundle=%@ process=%@ LCSwitcher=%@",
           NSBundle.mainBundle.bundleIdentifier ?: @"?",
           NSProcessInfo.processInfo.processName ?: @"?",
