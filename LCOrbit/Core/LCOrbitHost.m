@@ -87,9 +87,6 @@ static BOOL LCOrbitIsLCSwitcherHostProcess(void) {
         }
     }
 
-    // LCSwitcher is checked before the generic extension/guest fallback because
-    // Gnoix's host UI may execute inside LiveProcess.appex.
-    if(LCOrbitIsLCSwitcherHostProcess()) return YES;
     return NO;
 }
 + (BOOL)isSupportedGuest {
