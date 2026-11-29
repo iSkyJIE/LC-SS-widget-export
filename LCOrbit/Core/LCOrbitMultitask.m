@@ -154,6 +154,56 @@ static NSArray<NSString *> *GnoixRuntimeMemberNames(Class cls) {
     }
     return [[names.array subarrayWithRange:NSMakeRange(0,MIN((NSUInteger)80,names.count))] copy];
 }
+static NSArray *GnoixPreviewRuntimeInventory(void) {
+    // Gnoix's public bridge currently exposes UUIDs but no documented frame API.
+    // Inspect related runtime classes without invoking unknown methods so the
+    // next adapter can target the actual session/window/surface owner safely.
+    int count=objc_getClassList(NULL,0);
+    if(count<=0)return @[];
+    Class *classes=calloc((size_t)count,sizeof(Class));
+    if(!classes)return @[];
+    count=objc_getClassList(classes,count);
+    NSMutableArray *inventory=[NSMutableArray array];
+    NSArray *classTerms=@[@"gnoix",@"session",@"window",@"scene",@"snapshot",@"preview",
+        @"surface",@"display",@"render",@"capture",@"task",@"process"];
+    NSArray *memberTerms=@[@"preview",@"snapshot",@"image",@"surface",@"layer",@"window",
+        @"scene",@"session",@"display",@"frame",@"buffer",@"texture",@"render",@"capture",@"view"];
+    for(int index=0;index<count&&inventory.count<48;index++) {
+        Class cls=classes[index];
+        NSString *className=NSStringFromClass(cls);
+        NSString *lower=className.lowercaseString;
+        BOOL relevant=NO;
+        for(NSString *term in classTerms)if([lower containsString:term]){relevant=YES;break;}
+        if(!relevant)continue;
+        NSMutableOrderedSet *members=[NSMutableOrderedSet orderedSet];
+        for(Class current=cls;current&&current!=NSObject.class;current=class_getSuperclass(current)) {
+            unsigned int methodCount=0;
+            Method *methods=class_copyMethodList(current,&methodCount);
+            for(unsigned int m=0;m<methodCount&&members.count<16;m++) {
+                NSString *name=NSStringFromSelector(method_getName(methods[m]));
+                NSString *candidate=name.lowercaseString;
+                for(NSString *term in memberTerms)if([candidate containsString:term]) {
+                    [members addObject:name];break;
+                }
+            }
+            free(methods);
+            Class meta=object_getClass(current);
+            methods=class_copyMethodList(meta,&methodCount);
+            for(unsigned int m=0;m<methodCount&&members.count<16;m++) {
+                NSString *name=[NSString stringWithFormat:@"+%@",NSStringFromSelector(method_getName(methods[m]))];
+                NSString *candidate=name.lowercaseString;
+                for(NSString *term in memberTerms)if([candidate containsString:term]) {
+                    [members addObject:name];break;
+                }
+            }
+            free(methods);
+            if(members.count>=16)break;
+        }
+        if(members.count)[inventory addObject:@{@"class":className,@"members":members.array}];
+    }
+    free(classes);
+    return inventory;
+}
 static BOOL GnoixSessionMatchesUUID(id session,NSString *uuid) {
     NSArray *keys=@[@"dataUUID",@"sessionUUID",@"uuid",@"dataUuid",@"identifier",@"id"];
     if([session isKindOfClass:NSDictionary.class]) {
@@ -265,6 +315,7 @@ static id GnoixPreviewImage(NSString *uuid) {
             @"sessionClass":matched?NSStringFromClass([matched class]):@"none",
             @"bridgeRuntimeMembers":GnoixRuntimeMemberNames(bridge?[bridge class]:Nil),
             @"sessionRuntimeMembers":GnoixRuntimeMemberNames(matched?[matched class]:Nil),
+            @"runtimePreviewInventory":GnoixPreviewRuntimeInventory(),
             @"directImageSelectors":direct
         };
         Class logger=NSClassFromString(@"LCOrbitLog");
