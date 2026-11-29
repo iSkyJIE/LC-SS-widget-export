@@ -2,6 +2,7 @@
 #import "LCOrbitHost.h"
 #import "LCOrbitStorage.h"
 #import <UIKit/UIKit.h>
+#import <UIKit/UIGraphics.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
