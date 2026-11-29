@@ -15,6 +15,7 @@ static NSUInteger Assertions,Failures;
 @implementation LCOrbitHost
 + (NSUserDefaults *)hostDefaults { return Legacy; }
 + (BOOL)isHostUI { return YES; }
++ (BOOL)isLCSwitcherHostProcess { return NO; }
 + (NSString *)appGroupPath { return nil; }
 + (NSDictionary *)guestInfo { return nil; }
 + (NSString *)guestIdentifier { return @"storage.test"; }
