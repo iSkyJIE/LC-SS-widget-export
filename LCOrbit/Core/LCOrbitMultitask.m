@@ -85,13 +85,51 @@ static id GnoixReadObject(id object,NSString *key) {
     @try { return ((id(*)(id,SEL))objc_msgSend)(object,selector); }
     @catch(__unused NSException *exception) { return nil; }
 }
-static NSArray *GnoixSessionObjects(id bridge) {
+static id GnoixSessionForUUID(id bridge,NSString *uuid,NSArray **allSessions) {
     for(NSString *key in @[@"runningSessions",@"sessions",@"sessionObjects",@"activeSessions",@"taskSessions"]) {
         id value=GnoixReadObject(bridge,key);
-        if([value isKindOfClass:NSArray.class])return value;
-        if([value isKindOfClass:NSDictionary.class])return [value allValues];
+        if([value isKindOfClass:NSDictionary.class]&&[value objectForKey:uuid]) {
+            if(allSessions)*allSessions=[[value allValues] copy];
+            return value[uuid];
+        }
+        NSArray *objects=[value isKindOfClass:NSArray.class]?value:
+            ([value isKindOfClass:NSDictionary.class]?[value allValues]:nil);
+        if(!objects)continue;
+        if(allSessions)*allSessions=objects;
+        for(id session in objects)if(GnoixSessionMatchesUUID(session,uuid))return session;
     }
     return nil;
+}
+static NSArray<NSString *> *GnoixRuntimeMemberNames(Class cls) {
+    NSMutableOrderedSet<NSString *> *names=[NSMutableOrderedSet orderedSet];
+    for(Class current=cls;current&&current!=NSObject.class;current=class_getSuperclass(current)) {
+        unsigned int count=0;
+        objc_property_t *properties=class_copyPropertyList(current,&count);
+        for(unsigned int i=0;i<count;i++) {
+            const char *name=property_getName(properties[i]);
+            if(!name)continue;
+            NSString *value=[NSString stringWithUTF8String:name].lowercaseString;
+            if([value containsString:@"session"]||[value containsString:@"preview"]||
+               [value containsString:@"snapshot"]||[value containsString:@"image"]||
+               [value containsString:@"window"]||[value containsString:@"scene"]||
+               [value containsString:@"surface"]||[value containsString:@"uuid"])
+                [names addObject:[NSString stringWithUTF8String:name]];
+        }
+        free(properties);
+        Method *methods=class_copyMethodList(current,&count);
+        for(unsigned int i=0;i<count;i++) {
+            NSString *name=NSStringFromSelector(method_getName(methods[i]));
+            NSString *value=name.lowercaseString;
+            if([value containsString:@"session"]||[value containsString:@"preview"]||
+               [value containsString:@"snapshot"]||[value containsString:@"image"]||
+               [value containsString:@"window"]||[value containsString:@"scene"]||
+               [value containsString:@"surface"]||[value containsString:@"uuid"])
+                [names addObject:name];
+        }
+        free(methods);
+        if(names.count>=80)break;
+    }
+    return [[names.array subarrayWithRange:NSMakeRange(0,MIN((NSUInteger)80,names.count))] copy];
 }
 static BOOL GnoixSessionMatchesUUID(id session,NSString *uuid) {
     NSArray *keys=@[@"dataUUID",@"sessionUUID",@"uuid",@"dataUuid",@"identifier",@"id"];
@@ -122,9 +160,8 @@ static BOOL GnoixPreviewProbeLogged=NO;
 static UIImage *GnoixPreviewImage(NSString *uuid) {
     if(!uuid.length)return nil;
     id bridge=GnoixBridge();
-    NSArray *sessions=GnoixSessionObjects(bridge);
-    id matched=nil;
-    for(id session in sessions)if(GnoixSessionMatchesUUID(session,uuid)){matched=session;break;}
+    NSArray *sessions=nil;
+    id matched=GnoixSessionForUUID(bridge,uuid,&sessions);
     NSMutableArray *direct=[NSMutableArray array];
     NSArray *directNames=@[@"previewImageForSessionUUID:",@"snapshotForSessionUUID:",@"sessionPreviewForUUID:"];
     for(NSString *name in directNames)if([bridge respondsToSelector:NSSelectorFromString(name)])[direct addObject:name];
@@ -135,6 +172,8 @@ static UIImage *GnoixPreviewImage(NSString *uuid) {
             @"sessionCollection":@(sessions!=nil),@"sessionCount":@(sessions.count),
             @"matchedSession":@(matched!=nil),
             @"sessionClass":matched?NSStringFromClass([matched class]):@"none",
+            @"bridgeRuntimeMembers":GnoixRuntimeMemberNames(bridge?[bridge class]:Nil),
+            @"sessionRuntimeMembers":GnoixRuntimeMemberNames(matched?[matched class]:Nil),
             @"directImageSelectors":direct
         } kind:@"runtime"];
     }
