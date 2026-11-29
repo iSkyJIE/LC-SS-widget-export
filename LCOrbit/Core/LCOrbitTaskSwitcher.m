@@ -65,6 +65,15 @@ static CGRect TaskConvertRectBetweenViews(UIView *source,CGRect rect,UIView *des
     return [destination convertRect:destinationWindowRect fromView:nil];
 }
 
+static BOOL TaskPlacementProbeLogged=NO;
+static BOOL TaskAppendPlacementProbe(NSString *event,NSDictionary *details) {
+    Class logger=NSClassFromString(@"LCOrbitLog");
+    SEL append=NSSelectorFromString(@"appendEvent:details:kind:");
+    if(logger&&[logger respondsToSelector:append])
+        return ((BOOL(*)(id,SEL,id,id,id))objc_msgSend)(logger,append,event,details,@"runtime");
+    return NO;
+}
+
 static BOOL SameGuest(NSDictionary *app,NSDictionary *task) {
     return [app[@"path"] isEqual:task[@"path"]]&&[app[@"uuid"] isEqual:task[@"uuid"]]&&[app[@"folder"] isEqual:task[@"folder"]];
 }
@@ -107,13 +116,27 @@ static void SuppressRemoteLayers(CALayer *layer,Class hostClass,NSMapTable<CALay
 @implementation LCOrbitTaskPlacement
 - (instancetype)initWithController:(UIViewController *)controller {
     if((self=[super init])) {
-        _controller=controller;_view=controller.view;_parent=_view.superview;
+        _controller=controller;
+        UIView *controllerView=controller.view;
+        UIView *geometryView=controllerView;
+        // Gnoix owns the scene controller inside its floating-card container.
+        // Transforming only the child controller view lets Gnoix's parent card
+        // continue laying it out, which appears as vertical drift and resizing.
+        if([NSStringFromClass(controller.class) containsString:@"LCMultitaskSceneViewController"]) {
+            for(UIView *ancestor=controllerView.superview;ancestor;ancestor=ancestor.superview) {
+                if([NSStringFromClass(ancestor.class) containsString:@"GnoixFloatingWindowCardView"]) {
+                    geometryView=ancestor;
+                    break;
+                }
+            }
+        }
+        _view=geometryView;_parent=_view.superview;
         _hidden=_view.hidden;_interactive=_view.userInteractionEnabled;
         _accessibilityHidden=_view.accessibilityElementsHidden;
         // Only the foreground guest can own the active responder. Searching the
         // full UIKit tree of every background guest stalls large task decks.
-        _firstResponder=controller==[LCOrbitMultitask activeWindow]?TaskFirstResponder(_view):nil;
-        _originalFrame=[_view convertRect:_view.bounds toView:_parent];
+        _firstResponder=controller==[LCOrbitMultitask activeWindow]?TaskFirstResponder(controllerView):nil;
+        _originalFrame=_view.frame;
         _center=_view.center;_transform=_view.transform;_alpha=_view.alpha;_depth=_view.layer.zPosition;
         _clipsToBounds=_view.clipsToBounds;_cornerRadius=_view.layer.cornerRadius;_cornerCurve=_view.layer.cornerCurve;
         NSMutableArray<NSLayoutConstraint *> *external=[NSMutableArray array];
@@ -687,10 +710,14 @@ static UIWindow *OverviewWindow;
         if(CGRectIsNull(frame)||CGRectIsEmpty(frame))continue;
         CGSize source=placement.view.bounds.size;
         if(source.width<=0||source.height<=0||CGRectIsEmpty(frame))continue;
-        CGFloat sx=frame.size.width/source.width,sy=frame.size.height/source.height;
-        placement.view.transform=CGAffineTransformMakeScale(sx,sy);
+        // Keep the remote scene's aspect ratio. Independent X/Y scaling makes
+        // the hosted CALayerHost visibly breathe when the card is transformed.
+        CGFloat scale=MIN(frame.size.width/source.width,frame.size.height/source.height);
+        if(!isfinite(scale)||scale<=0)continue;
+        CGSize fitted=CGSizeMake(source.width*scale,source.height*scale);
+        placement.view.transform=CGAffineTransformMakeScale(scale,scale);
         placement.view.center=CGPointMake(CGRectGetMidX(frame),CGRectGetMidY(frame));
-        CGFloat radius=card.preview.layer.cornerRadius/MAX(.01,sx)*fabs(card.transform.a);
+        CGFloat radius=card.preview.layer.cornerRadius/MAX(.01,scale)*fabs(card.transform.a);
         placement.view.layer.cornerRadius=radius;
         CGRect shadowBounds=(CGRect){CGPointZero,source};
         if(!CGRectEqualToRect(placement.shadow.bounds,shadowBounds)||fabs(placement.shadowRadius-radius)>.5) {
@@ -702,6 +729,22 @@ static UIWindow *OverviewWindow;
         placement.shadow.center=placement.view.center;
         placement.shadow.layer.zPosition=placement.view.layer.zPosition-.01;
         placement.shadow.alpha=placement.view.alpha;
+        if(!TaskPlacementProbeLogged) {
+            TaskPlacementProbeLogged=TaskAppendPlacementProbe(@"gnoix-overview-placement",@{
+                @"controllerClass":NSStringFromClass(placement.controller.class)?:@"",
+                @"geometryViewClass":NSStringFromClass(placement.view.class)?:@"",
+                @"parentClass":NSStringFromClass(placement.parent.class)?:@"",
+                @"liveWindowLevel":@(placement.view.window.windowLevel),
+                @"overviewWindowLevel":@(OverviewWindow.windowLevel),
+                @"geometryFrame":NSStringFromCGRect(placement.view.frame),
+                @"targetFrame":NSStringFromCGRect(frame),
+                @"scale":@(scale),
+                @"layerZ":@(placement.view.layer.zPosition),
+                @"selectedIndex":@(self.selectedIndex),
+                @"cardIndex":@(card.index),
+                @"cardLayerZ":@(card.layer.zPosition)
+            });
+        }
     }
 }
 - (void)updateDeck {
@@ -728,10 +771,16 @@ static UIWindow *OverviewWindow;
         if(card!=self.draggingCard&&card!=self.reboundingCard &&
            !CGAffineTransformEqualToTransform(card.transform,card.restingTransform))
             card.transform=card.restingTransform;
-        CGFloat z=card.index==self.selectedIndex?10000:(2+card.index);
+        BOOL focused=card.index==self.selectedIndex;
+        CGFloat z=focused?10000:(2+card.index);
         if(card.layer.zPosition!=z)card.layer.zPosition=z;
-        if(card.placement && card.placement.view.layer.zPosition!=z)
-            card.placement.view.layer.zPosition=z;
+        if(focused)[self.pages bringSubviewToFront:card];
+        if(card.placement) {
+            // For Gnoix this is the actual floating-card ancestor in its
+            // passthrough window, not merely the nested scene controller view.
+            if(card.placement.view.layer.zPosition!=z)card.placement.view.layer.zPosition=z;
+            card.placement.view.layer.masksToBounds=YES;
+        }
         if(card.staticPoster && card.staticPoster.layer.zPosition!=z)
             card.staticPoster.layer.zPosition=z;
         if(card.alpha!=1)card.alpha=1;
