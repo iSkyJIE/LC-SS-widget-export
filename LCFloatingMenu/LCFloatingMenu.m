@@ -1470,81 +1470,53 @@ static void FMEnsureWindowOrientationLayout(void) {
     static BOOL isEnsuring = NO;
     if(isEnsuring) return;
     isEnsuring = YES;
-    
+
     @try {
-        UIScreen *screen = UIScreen.mainScreen;
-        if(!screen) { isEnsuring = NO; return; }
-        CGSize screenSize = screen.bounds.size;
-        CGFloat portraitW = MIN(screenSize.width, screenSize.height);
-        CGFloat portraitH = MAX(screenSize.width, screenSize.height);
-        
-        BOOL isLandscape = NO;
-        BOOL allowRightLandscape = !BoolPref(@"lockBanRightLandscape", YES);
-        if(@available(iOS 13.0, *)) {
-            for(UIScene *s in UIApplication.sharedApplication.connectedScenes) {
-                if([s isKindOfClass:UIWindowScene.class] && s.activationState == UISceneActivationStateForegroundActive) {
-                    UIInterfaceOrientation orient = ((UIWindowScene *)s).interfaceOrientation;
-                    if(orient == UIInterfaceOrientationLandscapeRight || (allowRightLandscape && orient == UIInterfaceOrientationLandscapeLeft)) {
-                        isLandscape = YES;
-                        break;
-                    }
-                }
+        // A foldable can expose a scene whose usable geometry differs from
+        // UIScreen.mainScreen.bounds. Never derive every window's frame from
+        // the physical screen: use each foreground UIWindowScene independently.
+        for(UIScene *candidate in UIApplication.sharedApplication.connectedScenes) {
+            if(![candidate isKindOfClass:UIWindowScene.class]) continue;
+            UIWindowScene *scene=(UIWindowScene *)candidate;
+            if(scene.activationState!=UISceneActivationStateForegroundActive &&
+               scene.activationState!=UISceneActivationStateForegroundInactive) continue;
+
+            UIInterfaceOrientation orientation=scene.interfaceOrientation;
+            if(!UIInterfaceOrientationIsLandscape(orientation)) continue;
+
+            CGRect sceneBounds=scene.coordinateSpace.bounds;
+            if(!isfinite(sceneBounds.origin.x) || !isfinite(sceneBounds.origin.y) ||
+               !isfinite(sceneBounds.size.width) || !isfinite(sceneBounds.size.height) ||
+               sceneBounds.size.width<=0 || sceneBounds.size.height<=0 ||
+               sceneBounds.size.width<=sceneBounds.size.height) continue;
+
+            CGRect targetFrame=sceneBounds;
+            CGRect targetBounds=CGRectMake(0,0,sceneBounds.size.width,sceneBounds.size.height);
+            for(UIWindow *window in scene.windows) {
+                if(window.windowLevel>=UIWindowLevelAlert) continue;
+                if([window isKindOfClass:NSClassFromString(@"LCOrbitOverlayWindow")]) continue;
+
+                if(!CGRectEqualToRect(window.frame,targetFrame)) window.frame=targetFrame;
+                if(!CGRectEqualToRect(window.bounds,targetBounds)) window.bounds=targetBounds;
+
+                UIViewController *root=window.rootViewController;
+                if(!root || !root.isViewLoaded) continue;
+                if([root isKindOfClass:NSClassFromString(@"LCOrbitOverlayController")]) continue;
+                if([root isKindOfClass:NSClassFromString(@"FMSettingsRootController")]) continue;
+
+                if(!CGRectEqualToRect(root.view.frame,window.bounds))
+                    root.view.frame=window.bounds;
+                if(!CGRectEqualToRect(root.view.bounds,targetBounds))
+                    root.view.bounds=targetBounds;
+                [root.view setNeedsLayout];
             }
         }
-        if(!isLandscape) {
-            UIDeviceOrientation dev = UIDevice.currentDevice.orientation;
-            if(dev == UIDeviceOrientationLandscapeLeft || (allowRightLandscape && dev == UIDeviceOrientationLandscapeRight)) {
-                isLandscape = YES;
-            }
-        }
-        
-        // 关键防护：竖屏状态下（包括应用启动）绝对不干涉 Window 布局，直接返回，杜绝死循环
-        if(!isLandscape) {
-            isEnsuring = NO;
-            return;
-        }
-        
-        CGRect targetBounds = CGRectMake(0, 0, portraitH, portraitW);
-        CGFloat targetW = targetBounds.size.width;
-        CGFloat targetH = targetBounds.size.height;
-        
-        NSMutableArray<UIWindow *> *windows = [NSMutableArray array];
-        if(@available(iOS 13.0, *)) {
-            for(UIScene *s in UIApplication.sharedApplication.connectedScenes) {
-                if([s isKindOfClass:UIWindowScene.class]) {
-                    [windows addObjectsFromArray:((UIWindowScene *)s).windows];
-                }
-            }
-        }
-        if(windows.count == 0) {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-            [windows addObjectsFromArray:UIApplication.sharedApplication.windows];
-#pragma clang diagnostic pop
-        }
-        
-        for(UIWindow *w in windows) {
-            if(w.windowLevel >= UIWindowLevelAlert) continue;
-            if([w isKindOfClass:NSClassFromString(@"LCOrbitOverlayWindow")]) continue;
-            if(fabs(w.bounds.size.width - targetW) > 1.0 || fabs(w.bounds.size.height - targetH) > 1.0) {
-                w.frame = targetBounds;
-                w.bounds = targetBounds;
-                UIViewController *root = w.rootViewController;
-                if(root && root.isViewLoaded) {
-                    if([root isKindOfClass:NSClassFromString(@"LCOrbitOverlayController")]) continue;
-                    if([root isKindOfClass:NSClassFromString(@"FMSettingsRootController")]) continue;
-                    root.view.frame = targetBounds;
-                    root.view.bounds = targetBounds;
-                    [root.view setNeedsLayout];
-                }
-            }
-        }
-    } @catch(NSException *e) {
+    } @catch(NSException *exception) {
+        FMLog(@"orientation-layout-exception",exception.reason?:@"unknown");
     }
-    
+
     isEnsuring = NO;
 }
-
 @interface UIWindow (FMOrientationLayout)
 - (void)fm_layoutSubviews;
 @end
