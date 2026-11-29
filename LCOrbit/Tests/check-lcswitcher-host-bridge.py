@@ -12,14 +12,18 @@ checks = {
         'NSSelectorFromString(@"isContainerGuestRunning")' in host,
     "uses the documented host bundle API":
         'NSSelectorFromString(@"hostBundleIdentifier")' in host,
-    "rejects guest processes before host identity matching":
+    "rejects guest processes before resolving host identity":
         host.index('if(((BOOL(*)(id,SEL))objc_msgSend)(switcher,guestSelector)) return NO;')
-        < host.index('return hostID.length && processID.length && [hostID isEqualToString:processID];'),
+        < host.index('NSString *hostID=LCOrbitSwitcherHostBundleIdentifier();'),
     "uses lcMainBundle to identify the real host behind LiveProcess.appex":
-        'SEL mainBundleSelector=NSSelectorFromString(@"lcMainBundle")' in host,
+        'SEL mainBundleSelector=NSSelectorFromString(@"lcMainBundle")' in host
+        and 'if(lcMainID.length && [hostID isEqualToString:lcMainID]) return YES;' in host,
     "does not treat the upstream guest-state false result as sufficient host proof":
         'if(((BOOL(*)(id,SEL))objc_msgSend)(switcher,guestSelector)) return NO;' in host
         and 'if(lcMainID.length && [hostID isEqualToString:lcMainID]) return YES;' in host,
+    "limits bundle-path fallback to a non-appex classic host":
+        'return ![bundlePath hasSuffix:@".appex"] &&' in host
+        and '[hostID isEqualToString:processID]' in host,
     "makes verified LCSwitcher host detection part of the existing host UI decision":
         'if(LCOrbitIsLCSwitcherHostProcess()) return YES;' in host,
     "allows verified LCSwitcher host to pass the LiveProcess constructor gate":
